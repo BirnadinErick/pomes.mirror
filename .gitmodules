@@ -4,3 +4,6 @@
 [submodule "reporter"]
 	path = reporter
 	url = git@mygit.th-deg.de:ba19066/pomes-reporter.git
+[submodule "daemon"]
+	path = daemon
+	url = git@mygit.th-deg.de:ba19066/pomes-daemon.git
