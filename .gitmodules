@@ -1,0 +1,3 @@
+[submodule "pompei"]
+	path = pompei
+	url = git@mygit.th-deg.de:rk17196/pompei.git
