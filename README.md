@@ -1,4 +1,4 @@
-POMES
+# POMES
 
 (PO)wer (MES)sungen: Power measurements in a system and using AI to predict
 its state/behaviour or lifetime etc.
