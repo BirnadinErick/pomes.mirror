@@ -1,3 +1,6 @@
 [submodule "pompei"]
 	path = pompei
 	url = git@mygit.th-deg.de:rk17196/pompei.git
+[submodule "reporter"]
+	path = reporter
+	url = git@mygit.th-deg.de:ba19066/pomes-reporter.git
