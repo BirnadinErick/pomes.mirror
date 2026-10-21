@@ -9,7 +9,6 @@ use esp_hal::{
     timer::timg::TimerGroup,
     uart::{AtCmdConfig, Config, Instance, RxConfig, Uart, UartRx, UartTx},
 };
-use log::{debug, error, info};
 use static_cell::StaticCell;
 
 pub const READ_BUF_SIZE: usize = 64;
@@ -56,27 +55,6 @@ pub fn init_rtos(timg0: TIMG0<'static>, sw_int: SW_INTERRUPT<'static>) {
     let timg0 = TimerGroup::new(timg0);
     let sw_interrupt = esp_hal::interrupt::software::SoftwareInterruptControl::new(sw_int);
     esp_rtos::start(timg0.timer0, sw_interrupt.software_interrupt0);
-}
-
-#[embassy_executor::task]
-pub async fn reader(mut rx: UartRx<'static, Async>, signal: &'static Signal<NoopRawMutex, usize>) {
-    debug!("Spawned Reader");
-    const MAX_BUFFER_SIZE: usize = 10 * READ_BUF_SIZE + 16;
-
-    let mut rbuf: [u8; MAX_BUFFER_SIZE] = [0u8; MAX_BUFFER_SIZE];
-    let mut offset = 0;
-    loop {
-        let r = embedded_io_async::Read::read(&mut rx, &mut rbuf[offset..]).await;
-        match r {
-            Ok(len) => {
-                offset += len;
-                info!("Read: {len}, data: {:?}", &rbuf[..offset]);
-                offset = 0;
-                signal.signal(len);
-            }
-            Err(e) => error!("RX Error: {:?}", e),
-        }
-    }
 }
 
 pub fn init_uart<'d>(

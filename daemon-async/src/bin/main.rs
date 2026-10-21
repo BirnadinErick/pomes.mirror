@@ -7,8 +7,9 @@
 )]
 #![deny(clippy::large_stack_frames)]
 
-use daemon_async::create_signal;
+// use daemon_async::{TX_QUEUE, create_signal};
 use embassy_executor::Spawner;
+use embassy_time::Timer;
 use log::info;
 
 daemon_async::firmware_boilerplate!();
@@ -28,14 +29,28 @@ async fn main(spawner: Spawner) {
     info!("Embassy initialized!");
 
     // UART Driver
-    let (rx, _tx) = daemon_async::init_uart(
+    let (rx, tx) = daemon_async::init_uart(
         peripherals.UART0,
         peripherals.GPIO44,
         peripherals.GPIO43,
         daemon_async::READ_BUF_SIZE as u16,
         daemon_async::AT_CMD,
     );
-    let signal = create_signal();
+    // let signal = create_signal();
 
-    spawner.spawn(daemon_async::reader(rx, &signal).unwrap());
+    // daemon_common::fatal(daemon_common::fatal::DecodeFailed);
+
+    daemon_common::uart::listen(&spawner, tx, rx);
+    spawner.spawn(test_ack().unwrap());
+}
+
+#[embassy_executor::task]
+async fn test_ack() {
+    info!("running ack test");
+    let msg = daemon_common::protocol::Message::Ack;
+
+    Timer::after_secs(2).await;
+    // TX_QUEUE.send(msg).await;
+    daemon_common::uart::send(msg).await;
+    info!("queued ACK");
 }
