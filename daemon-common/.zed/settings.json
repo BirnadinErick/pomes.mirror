@@ -5,15 +5,9 @@
       "formatter": {
         "external": {
           "command": "rustfmt",
-          "arguments": [
-            "+nightly",
-            "--edition",
-            "2021",
-            "--config-path",
-            "{buffer_path}"
-          ]
-        }
-      }
-    }
-  }
+          "arguments": ["+nightly", "--edition", "2021", "--emit", "stdout"],
+        },
+      },
+    },
+  },
 }

@@ -1,31 +1,27 @@
+use embassy_executor::Spawner;
 use embassy_sync::{
-    blocking_mutex::raw::{CriticalSectionRawMutex, NoopRawMutex},
-    channel::Channel,
+    blocking_mutex::raw::CriticalSectionRawMutex, channel::Channel,
     signal::Signal,
 };
 use embedded_io_async::Write;
 use esp_hal::{
-    Async,
     uart::{UartRx, UartTx},
+    Async,
 };
-use log::{debug, error, info};
+use postcard::accumulator::{CobsAccumulator, FeedResult};
 
 use crate::protocol::Message;
 
-pub const READ_BUF_SIZE: usize = 64;
-pub const AT_CMD: u8 = 0x04;
+const _READ_BUF_SIZE: usize = 64;
+const _AT_CMD: u8 = 0x04;
 const TX_BUF_SIZE: usize = 300;
 
-pub static TX_QUEUE: Channel<CriticalSectionRawMutex, Message, 4> =
-    Channel::new();
-pub static RX_QUEUE: Channel<CriticalSectionRawMutex, Message, 4> =
-    Channel::new();
+static TX_QUEUE: Channel<CriticalSectionRawMutex, Message, 4> = Channel::new();
+static _RX_QUEUE: Channel<CriticalSectionRawMutex, Message, 4> = Channel::new();
+static ACK_SIGNAL: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 
 #[embassy_executor::task]
-pub async fn writer(
-    mut tx: UartTx<'static, Async>,
-    _signal: &'static Signal<NoopRawMutex, usize>,
-) {
+async fn writer(mut tx: UartTx<'static, Async>) {
     let mut tx_buf = [0u8; TX_BUF_SIZE];
 
     loop {
@@ -47,26 +43,41 @@ pub async fn writer(
 }
 
 #[embassy_executor::task]
-pub async fn reader(
-    mut rx: UartRx<'static, Async>,
-    signal: &'static Signal<NoopRawMutex, usize>,
-) {
-    debug!("Spawned Reader");
-    const MAX_BUFFER_SIZE: usize = 10 * READ_BUF_SIZE + 16;
+async fn reader(mut rx: UartRx<'static, Async>) {
+    let mut chunk = [0u8; 64];
+    let mut acc: CobsAccumulator<256> = CobsAccumulator::new();
 
-    let mut rbuf: [u8; MAX_BUFFER_SIZE] = [0u8; MAX_BUFFER_SIZE];
-    let mut offset = 0;
     loop {
-        let r =
-            embedded_io_async::Read::read(&mut rx, &mut rbuf[offset..]).await;
-        match r {
-            Ok(len) => {
-                offset += len;
-                info!("Read: {len}, data: {:?}", &rbuf[..offset]);
-                offset = 0;
-                signal.signal(len);
-            }
-            Err(e) => error!("RX Error: {:?}", e),
+        let Ok(n) = rx.read_async(&mut chunk).await else {
+            continue;
+        };
+        let mut window = &chunk[..n];
+
+        while !window.is_empty() {
+            window = match acc.feed::<Message>(window) {
+                FeedResult::Consumed => break,
+                FeedResult::OverFull(r) | FeedResult::DeserError(r) => r,
+                FeedResult::Success { data, remaining } => {
+                    match data {
+                        Message::Ack => ACK_SIGNAL.signal(()),
+                    }
+
+                    remaining
+                }
+            };
         }
     }
+}
+
+pub fn listen(
+    spawner: &Spawner,
+    tx: UartTx<'static, Async>,
+    rx: UartRx<'static, Async>,
+) {
+    spawner.spawn(reader(rx).unwrap());
+    spawner.spawn(writer(tx).unwrap());
+}
+
+pub async fn send(msg: Message) {
+    TX_QUEUE.send(msg).await;
 }
