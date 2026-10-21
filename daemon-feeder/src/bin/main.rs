@@ -7,58 +7,47 @@
 )]
 #![deny(clippy::large_stack_frames)]
 
+use daemon_common::uart;
 use embassy_executor::Spawner;
-use embassy_time::{Duration, Timer};
-use esp_backtrace as _;
-use esp_hal::clock::CpuClock;
-use esp_hal::timer::timg::TimerGroup;
+use embassy_time::Timer;
 use log::info;
 
-// This creates a default app-descriptor required by the esp-idf bootloader.
-// For more information see: <https://docs.espressif.com/projects/esp-idf/en/stable/esp32/api-reference/system/app_image_format.html#application-description>
-esp_bootloader_esp_idf::esp_app_desc!();
+daemon_feeder::firmware_boilerplate!();
 
 #[allow(
     clippy::large_stack_frames,
     reason = "it's not unusual to allocate larger buffers etc. in main"
 )]
 #[esp_rtos::main]
-async fn main(spawner: Spawner) -> ! {
+async fn main(spawner: Spawner) {
     // generator version: 1.3.0
-    // generator parameters: --chip esp32s2 -o esp32s2-solo-2 -o unstable-hal -o embassy -o log -o esp-backtrace -o zed -o esp
+    // generator parameters: --chip esp32s2 -o esp32s2-solo-2 -o unstable-hal -o embassy -o log -o zed -o esp
+    let peripherals = daemon_feeder::init_hal();
+    daemon_feeder::bootstrap_pins(&peripherals);
 
-    esp_println::logger::init_logger_from_env();
-
-    let config = esp_hal::Config::default().with_cpu_clock(CpuClock::max());
-    let peripherals = esp_hal::init(config);
-
-    // The following pins are used to bootstrap the chip. They are available
-    // for use, but check the datasheet of the module for more information on them.
-    // - GPIO0
-    // - GPIO45
-    // - GPIO46
-    // These GPIO pins are in use by some feature of the module and should not be used.
-    let _ = peripherals.GPIO27;
-    let _ = peripherals.GPIO28;
-    let _ = peripherals.GPIO29;
-    let _ = peripherals.GPIO30;
-    let _ = peripherals.GPIO31;
-    let _ = peripherals.GPIO32;
-
-    let timg0 = TimerGroup::new(peripherals.TIMG0);
-    let sw_interrupt =
-        esp_hal::interrupt::software::SoftwareInterruptControl::new(peripherals.SW_INTERRUPT);
-    esp_rtos::start(timg0.timer0, sw_interrupt.software_interrupt0);
-
+    daemon_feeder::init_rtos(peripherals.TIMG0, peripherals.SW_INTERRUPT);
     info!("Embassy initialized!");
 
-    // TODO: Spawn some tasks
-    let _ = spawner;
+    // UART Driver
+    let (rx, tx) = daemon_feeder::init_uart(
+        peripherals.UART1,
+        peripherals.GPIO16,
+        peripherals.GPIO17,
+        daemon_feeder::READ_BUF_SIZE as u16,
+        daemon_feeder::AT_CMD,
+    );
 
+    daemon_common::uart::listen(&spawner, tx, rx);
+    spawner.spawn(test_ack().unwrap());
+}
+
+#[embassy_executor::task]
+async fn test_ack() {
+    info!("running ack test (feeder)");
+
+    Timer::after_secs(3).await;
     loop {
-        info!("Hello world!");
-        Timer::after(Duration::from_secs(1)).await;
+        uart::wait_ack().await;
+        info!("ACK RECVD!")
     }
-
-    // for inspiration have a look at the examples at https://github.com/esp-rs/esp-hal/tree/esp-hal-v1.1.0/examples
 }

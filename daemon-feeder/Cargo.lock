@@ -151,6 +151,7 @@ dependencies = [
  "critical-section",
  "daemon-common",
  "embassy-executor",
+ "embassy-sync 0.8.0",
  "embassy-time",
  "esp-backtrace",
  "esp-bootloader-esp-idf",

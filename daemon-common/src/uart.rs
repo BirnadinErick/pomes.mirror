@@ -12,12 +12,10 @@ use postcard::accumulator::{CobsAccumulator, FeedResult};
 
 use crate::protocol::Message;
 
-const _READ_BUF_SIZE: usize = 64;
-const _AT_CMD: u8 = 0x04;
 const TX_BUF_SIZE: usize = 300;
 
 static TX_QUEUE: Channel<CriticalSectionRawMutex, Message, 4> = Channel::new();
-static _RX_QUEUE: Channel<CriticalSectionRawMutex, Message, 4> = Channel::new();
+static RX_QUEUE: Channel<CriticalSectionRawMutex, Message, 4> = Channel::new();
 static ACK_SIGNAL: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 
 #[embassy_executor::task]
@@ -59,7 +57,10 @@ async fn reader(mut rx: UartRx<'static, Async>) {
                 FeedResult::OverFull(r) | FeedResult::DeserError(r) => r,
                 FeedResult::Success { data, remaining } => {
                     match data {
-                        Message::Ack => ACK_SIGNAL.signal(()),
+                        Message::Ack => {
+                            ACK_SIGNAL.signal(());
+                        }
+                        other => RX_QUEUE.send(other).await,
                     }
 
                     remaining
@@ -80,4 +81,12 @@ pub fn listen(
 
 pub async fn send(msg: Message) {
     TX_QUEUE.send(msg).await;
+}
+
+pub async fn recv() -> Message {
+    RX_QUEUE.receive().await
+}
+
+pub async fn wait_ack() {
+    ACK_SIGNAL.wait().await;
 }
