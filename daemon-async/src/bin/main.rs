@@ -7,6 +7,7 @@
 )]
 #![deny(clippy::large_stack_frames)]
 
+use daemon_common::{protocol, uart};
 use embassy_executor::Spawner;
 use embassy_time::Timer;
 use log::info;
@@ -38,6 +39,7 @@ async fn main(spawner: Spawner) {
 
     daemon_common::uart::listen(&spawner, tx, rx);
     spawner.spawn(test_ack().unwrap());
+    spawner.spawn(dispatcher().unwrap());
 }
 
 #[embassy_executor::task]
@@ -45,7 +47,33 @@ async fn test_ack() {
     info!("running ack test");
     let msg = daemon_common::protocol::Message::Ack;
 
-    Timer::after_secs(2).await;
+    Timer::after_secs(1).await;
     daemon_common::uart::send(msg).await;
     info!("queued ACK");
+}
+
+#[embassy_executor::task]
+async fn dispatcher() {
+    loop {
+        match uart::recv().await {
+            protocol::Message::Input(input) => {
+                info!(
+                    "RECV: Input id={} model={:?} payload={:?}",
+                    input.id, input.model, input.payload
+                );
+
+                // let result = run_model(&input.model, &input.payload);
+                let result = 1.0 as f64;
+
+                uart::send(protocol::Message::Output(daemon_common::protocol::Output {
+                    id: input.id,
+                    model: input.model,
+                    payload: [result],
+                }))
+                .await;
+            }
+            protocol::Message::Output(_) => unreachable!(),
+            protocol::Message::Ack => unreachable!(), // never arrives, the lib consumes it
+        }
+    }
 }

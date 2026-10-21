@@ -1,8 +1,33 @@
 use serde::{Deserialize, Serialize};
 
+const INPUT_MSG_PAYLOAD_MAX_SIZE: usize = 29;
+const OUTPUT_MSG_PAYLOAD_MAX_SIZE: usize = 1;
+
+#[derive(Debug, Serialize, Deserialize, PartialEq, PartialOrd)]
+pub enum Model {
+    LDAUnoptimized,
+    LDAOptimized,
+}
+
+#[derive(Debug, Serialize, Deserialize, PartialEq, PartialOrd)]
+pub struct Input {
+    pub id: usize,
+    pub model: Model,
+    pub payload: [f64; INPUT_MSG_PAYLOAD_MAX_SIZE],
+}
+
+#[derive(Debug, Serialize, Deserialize, PartialEq, PartialOrd)]
+pub struct Output {
+    pub id: usize,
+    pub model: Model,
+    pub payload: [f64; OUTPUT_MSG_PAYLOAD_MAX_SIZE],
+}
+
 #[derive(Debug, Serialize, Deserialize, PartialEq, PartialOrd)]
 pub enum Message {
     Ack,
+    Input(Input),
+    Output(Output),
 }
 
 // TODO: cfg the project so v can run tests on the protocol on the host

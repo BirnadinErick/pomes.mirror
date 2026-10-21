@@ -7,7 +7,7 @@
 )]
 #![deny(clippy::large_stack_frames)]
 
-use daemon_common::uart;
+use daemon_common::{protocol, uart};
 use embassy_executor::Spawner;
 use embassy_time::Timer;
 use log::info;
@@ -38,7 +38,9 @@ async fn main(spawner: Spawner) {
     );
 
     daemon_common::uart::listen(&spawner, tx, rx);
-    spawner.spawn(test_ack().unwrap());
+    // spawner.spawn(test_ack().unwrap());
+    spawner.spawn(test_input().unwrap());
+    spawner.spawn(dispatcher().unwrap());
 }
 
 #[embassy_executor::task]
@@ -46,8 +48,46 @@ async fn test_ack() {
     info!("running ack test (feeder)");
 
     Timer::after_secs(3).await;
+    uart::wait_ack().await;
+    info!("ACK RECVD!");
+}
+
+#[embassy_executor::task]
+async fn test_input() {
+    info!("Feeder waiting for ACK from DUT");
+
+    Timer::after_secs(1).await;
+    uart::wait_ack().await;
+    info!("ACK RECVD!");
+
+    info!("testing sending input");
+
+    let mut payload = [0.0f64; 29];
+    for (idx, val) in payload.iter_mut().enumerate() {
+        *val = idx as f64 * 0.27;
+    }
+    let msg = daemon_common::protocol::Input {
+        id: 1 as usize,
+        model: daemon_common::protocol::Model::LDAOptimized,
+        payload: payload,
+    };
+
+    daemon_common::uart::send(protocol::Message::Input(msg)).await;
+    info!("Payload send");
+}
+
+#[embassy_executor::task]
+async fn dispatcher() {
     loop {
-        uart::wait_ack().await;
-        info!("ACK RECVD!")
+        match uart::recv().await {
+            protocol::Message::Input(_) => unreachable!(),
+            protocol::Message::Output(out) => {
+                info!(
+                    "RECV: Output id={} model={:?} value={}",
+                    out.id, out.model, out.payload[0]
+                );
+            }
+            protocol::Message::Ack => unreachable!(), // never arrives, the lib consumes it
+        }
     }
 }
