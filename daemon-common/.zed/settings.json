@@ -1,0 +1,19 @@
+{
+  "languages": {
+    "Rust": {
+      "format_on_save": "on",
+      "formatter": {
+        "external": {
+          "command": "rustfmt",
+          "arguments": [
+            "+nightly",
+            "--edition",
+            "2021",
+            "--config-path",
+            "{buffer_path}"
+          ]
+        }
+      }
+    }
+  }
+}

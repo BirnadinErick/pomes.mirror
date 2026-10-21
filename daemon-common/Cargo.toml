@@ -1,0 +1,20 @@
+[package]
+name = "daemon-common"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+postcard = "1.1.3"
+serde = { version = "1.0.229", default-features = false, features = ["derive"] }
+esp-hal = { version = "~1.1.0", features = ["esp32s2", "log-04", "unstable"] }
+embassy-executor = { version = "0.10.0", features = ["log"] }
+embassy-sync = "0.8.0"
+embassy-time     = { version = "0.5.0", features = ["log"] }
+embedded-io-async = "0.7.0"
+log                    = "0.4.27"
+
+[lib]
+test = false
+harness = false
+bench = false
+doctest = false
