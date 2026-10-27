@@ -3,8 +3,8 @@ from pathlib import Path
 
 import polars as pl
 
-# From the Rust toggle_model(): d0 is the MSB, d7 the LSB.
-# These are the decimal values of the bit patterns in the comments.
+IDLE = 0b1111_1111
+
 PATTERNS = [
     (0b0011_1110, "LDA", "baseline"),
     (0b0011_1111, "LDA", "optimized"),
@@ -16,23 +16,30 @@ PATTERNS = [
     (0b0111_0111, "SVM", "optimized"),
     (0b0111_1010, "NN", "baseline"),
     (0b0111_1011, "NN", "optimized"),
-    (0b1111_1111, "idle", "-"),  # all pins high, as at the start of your log
 ]
+KNOWN = [p for p, _, _ in PATTERNS]
 
 LABELS = pl.DataFrame(
     {
-        "pattern": [p for p, _, _ in PATTERNS],
-        "model": [m for _, m, _ in PATTERNS],
-        "variant": [v for _, _, v in PATTERNS],
+        "pattern": [IDLE] + KNOWN,
+        "model": ["IDLE"] + [m for _, m, _ in PATTERNS],
+        "variant": ["-"] + [v for _, _, v in PATTERNS],
     },
     schema={"pattern": pl.UInt8, "model": pl.String, "variant": pl.String},
 )
 
 
 def build_events(path: Path, dt_ms: float, min_samples: int) -> pl.DataFrame:
-    """Split the log into contiguous runs of the same bit pattern."""
+    """Split the log into contiguous runs of the same (mapped) bit pattern."""
     events = (
         pl.scan_parquet(path)
+        # Any pattern not in the table becomes IDLE, per sample.
+        .with_columns(
+            pl.when(pl.col("bits").is_in(KNOWN))
+            .then(pl.col("bits"))
+            .otherwise(pl.lit(IDLE, dtype=pl.UInt8))
+            .alias("bits")
+        )
         .with_columns(pl.col("bits").rle_id().alias("seg"))
         .group_by("seg", maintain_order=True)
         .agg(
@@ -52,21 +59,14 @@ def build_events(path: Path, dt_ms: float, min_samples: int) -> pl.DataFrame:
         (pl.col("seg") > pl.col("seg").min()) & (pl.col("seg") < pl.col("seg").max())
     )
 
-    # Drop glitches (e.g. pins changing a few samples apart).
+    # Drop very short events (transition glitches between two model patterns).
     events = events.filter(pl.col("n_samples") >= min_samples)
 
-    return (
-        events.with_columns(
-            (pl.col("n_samples") * dt_ms).alias("duration_ms"),
-            # uA * ms = nC, so /1000 gives uC
-            (pl.col("sum_uA") * dt_ms / 1000).alias("charge_uC"),
-        )
-        .join(LABELS, on="pattern", how="left")
-        .with_columns(
-            pl.col("model").fill_null("unknown"),
-            pl.col("variant").fill_null("-"),
-        )
-    )
+    return events.with_columns(
+        (pl.col("n_samples") * dt_ms).alias("duration_ms"),
+        # uA * ms = nC, so /1000 gives uC
+        (pl.col("sum_uA") * dt_ms / 1000).alias("charge_uC"),
+    ).join(LABELS, on="pattern", how="left")
 
 
 def per_pattern_stats(events: pl.DataFrame) -> pl.DataFrame:
@@ -85,15 +85,19 @@ def per_pattern_stats(events: pl.DataFrame) -> pl.DataFrame:
             pl.col("charge_uC").sum().alias("total_charge_uC"),
         )
         .with_columns(
-            pl.col("pattern")
-            .map_elements(lambda b: format(b, "08b"), return_dtype=pl.String)
+            pl.when(pl.col("model") == "IDLE")
+            .then(pl.lit("all others"))
+            .otherwise(
+                pl.col("pattern").map_elements(
+                    lambda b: format(b, "08b"), return_dtype=pl.String
+                )
+            )
             .alias("bits")
         )
         .select(
             "model",
             "variant",
             "bits",
-            "pattern",
             "events",
             "avg_runtime_ms",
             "std_runtime_ms",
@@ -160,13 +164,6 @@ def main() -> None:
         print(stats)
         print("\nOptimized vs baseline (% change):\n")
         print(compare_variants(stats))
-
-        unknown = stats.filter(pl.col("model") == "unknown")
-        if unknown.height:
-            print(
-                "\nWarning: patterns not in the Rust mapping (glitches or wrong bit order?):"
-            )
-            print(unknown.select("bits", "pattern", "events", "avg_runtime_ms"))
 
     if args.out_csv:
         stats.write_csv(args.out_csv)
