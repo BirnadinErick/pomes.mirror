@@ -36,7 +36,6 @@ def load(path: Path):
     base = models.filter(pl.col("variant") == "baseline").sort(
         "avg_runtime_ms", descending=True
     )
-    print(models.columns)
     return models, base["model"].to_list(), idle
 
 

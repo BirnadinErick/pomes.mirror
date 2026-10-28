@@ -1,2 +1,4 @@
-run:
-    uv run analyzer
+run log_file parquet_file charts_dir:
+    uv run convert {{ log_file }}
+    uv run stats {{ parquet_file }} --out-csv stats.csv
+    uv run charts stats.csv --out-dir {{ charts_dir }}
