@@ -152,7 +152,7 @@ def _pm(mean: float | None, std: float | None, d: int) -> str:
     """Format 'mean ± std' with d decimals (std omitted if undefined)."""
     if mean is None:
         return "n/a"
-    if std is None or std != std:  # None or NaN
+    if std is None or std != std:  # None or NaN  # noqa: PLR0124
         return f"{mean:.{d}f}"
     return f"{mean:.{d}f} ± {std:.{d}f}"
 
