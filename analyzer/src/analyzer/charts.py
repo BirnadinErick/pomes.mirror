@@ -7,22 +7,42 @@ import polars as pl
 
 COLORS = {"baseline": "#d1495b", "optimized": "#2e86ab"}
 VARIANTS = ("baseline", "optimized")
+MICRO_SUFFIXES = ("_uA", "_uC", "_uW", "_uJ")
+STD_NOTE = "error bars = 1 std across events"
 
 
 def fmt(v: float) -> str:
     return f"{v:.3g}"
 
 
+def to_milli(df: pl.DataFrame) -> pl.DataFrame:
+    """The stats CSV is in micro units: convert *_uX columns to *_mX."""
+    return df.select(
+        [
+            (pl.col(c) / 1000).alias(f"{c[:-2]}m{c[-1]}")
+            if c.endswith(MICRO_SUFFIXES)
+            else pl.col(c)
+            for c in df.columns
+        ]
+    )
+
+
 def load(path: Path):
-    df = pl.read_csv(path)
+    df = to_milli(pl.read_csv(path))
     models = df.filter(pl.col("model") != "IDLE")
-    idle = df.filter(pl.col("model") == "IDLE")
-    idle_current = idle["avg_current_uA"][0] if idle.height else None
+    idle_df = df.filter(pl.col("model") == "IDLE")
+    idle = idle_df.row(0, named=True) if idle_df.height else {}
     # Order models by baseline runtime, slowest first
     base = models.filter(pl.col("variant") == "baseline").sort(
         "avg_runtime_ms", descending=True
     )
-    return models, base["model"].to_list(), idle_current
+    print(models.columns)
+    return models, base["model"].to_list(), idle
+
+
+def idle_val(idle: dict, col: str):
+    v = idle.get(col)
+    return None if v is None or v != v else float(v)  # noqa: PLR0124 (this is a NaN check)
 
 
 def pair(models: pl.DataFrame, col: str, order: list[str]) -> dict[str, np.ndarray]:
@@ -34,31 +54,66 @@ def pair(models: pl.DataFrame, col: str, order: list[str]) -> dict[str, np.ndarr
     return out
 
 
-def grouped_bar(ax, names, data, err=None, log=False, ylabel="", title=""):
+def grouped_bar(
+    ax,
+    names,
+    data,
+    err=None,
+    idle=None,
+    log=False,
+    truncate=False,
+    ylabel="",
+    title="",
+):
+    """Baseline/optimized bars per model, optional std error bars and IDLE line."""
     x = np.arange(len(names))
     w = 0.38
+    lows, highs = [], []
     for off, var in ((-w / 2, "baseline"), (w / 2, "optimized")):
         vals = data[var]
-        yerr = None
-        if err is not None:
-            up = err[var]
-            low = np.minimum(up, vals * 0.99)  # keep error bars positive on log axes
-            yerr = np.vstack([low, up])
+        e = np.nan_to_num(err[var]) if err is not None else np.zeros_like(vals)
+        # keep error bars positive on log axes
+        low = np.minimum(e, vals * 0.99) if log else e
+        yerr = np.vstack([low, e]) if err is not None else None
         bars = ax.bar(
             x + off, vals, w, yerr=yerr, capsize=3, color=COLORS[var], label=var
         )
-        for b, v in zip(bars, vals):
+        for b, v, ee in zip(bars, vals, e):
             ax.annotate(
                 fmt(v),
-                (b.get_x() + b.get_width() / 2, v),
+                (b.get_x() + b.get_width() / 2, v + ee),
                 xytext=(0, 3),
                 textcoords="offset points",
                 ha="center",
                 va="bottom",
                 fontsize=8,
             )
+        lows.append((vals - low).min())
+        highs.append((vals + e).max())
+
+    if idle is not None:
+        ax.axhline(
+            idle, color="gray", ls="--", lw=1.2, label=f"IDLE ({fmt(idle)})", zorder=4
+        )
+        lows.append(idle)
+        highs.append(idle)
+
     if log:
         ax.set_yscale("log")
+    elif truncate:
+        lo, hi = min(lows), max(highs)
+        pad = (hi - lo) * 0.15 or hi * 0.01
+        ax.set_ylim(lo - pad, hi + pad * 2)
+        ax.text(
+            0.99,
+            0.01,
+            "y-axis truncated",
+            transform=ax.transAxes,
+            ha="right",
+            va="bottom",
+            fontsize=8,
+            color="gray",
+        )
     ax.set_xticks(x)
     ax.set_xticklabels(names)
     ax.set_ylabel(ylabel)
@@ -75,78 +130,85 @@ def save(fig, out_dir: Path, name: str, dpi: int):
     print(f"wrote {path}")
 
 
-def chart_runtime(models, order, out_dir, dpi):
+def metric_chart(
+    models, order, idle, out_dir, dpi, fname, col, std_col, ylabel, title, **kw
+):
     fig, ax = plt.subplots(figsize=(9, 5))
     grouped_bar(
         ax,
         order,
-        pair(models, "avg_runtime_ms", order),
-        err=pair(models, "std_runtime_ms", order),
-        log=True,
-        ylabel="average runtime per event (ms, log scale)",
-        title="Runtime per inference (error bars = 1 std)",
+        pair(models, col, order),
+        err=pair(models, std_col, order),
+        idle=idle_val(idle, col),
+        ylabel=ylabel,
+        title=f"{title} ({STD_NOTE})",
+        **kw,
     )
-    save(fig, out_dir, "01_runtime.png", dpi)
+    save(fig, out_dir, fname, dpi)
 
 
-def chart_charge(models, order, out_dir, dpi):
-    fig, ax = plt.subplots(figsize=(9, 5))
-    grouped_bar(
-        ax,
-        order,
-        pair(models, "avg_charge_uC", order),
+def chart_runtime(models, order, idle, out_dir, dpi):
+    metric_chart(
+        models, order, idle, out_dir, dpi, "01_runtime.png",
+        "avg_runtime_ms", "std_runtime_ms",
+        "average runtime per event (ms, log scale)", "Runtime per inference",
         log=True,
-        ylabel="average charge per event (µC, log scale)",
-        title="Charge per inference",
-    )
-    save(fig, out_dir, "02_charge.png", dpi)
+    )  # fmt: skip
 
 
-def chart_current(models, order, idle_current, out_dir, dpi):
-    fig, axes = plt.subplots(1, 2, figsize=(13, 5))
-    for ax, col, label in (
-        (axes[0], "avg_current_uA", "average current (µA)"),
-        (axes[1], "max_peak_uA", "peak current (µA)"),
-    ):
-        data = pair(models, col, order)
+def chart_current(models, order, idle, out_dir, dpi):
+    fig, axes = plt.subplots(1, 2, figsize=(14, 5))
+    for ax, col, std_col, label, title in (
+        (axes[0], "avg_current_mA", "std_current_mA", "average current (mA)",
+         "Average current during event"),
+        (axes[1], "avg_peak_mA", "std_peak_mA", "peak current (mA)",
+         "Peak current during event (mean of per-event peaks)"),
+    ):  # fmt: skip
         grouped_bar(
             ax,
             order,
-            data,
+            pair(models, col, order),
+            err=pair(models, std_col, order),
+            idle=idle_val(idle, col),
+            truncate=True,
             ylabel=label,
-            title=label.replace(" (µA)", "") + " during event",
+            title=title,
         )
-        lo = min(d.min() for d in data.values())
-        hi = max(d.max() for d in data.values())
-        if col == "avg_current_uA" and idle_current is not None:
-            ax.axhline(
-                idle_current,
-                color="gray",
-                ls="--",
-                lw=1,
-                label=f"IDLE avg ({idle_current:,.0f} µA)",
-            )
-            lo = min(lo, idle_current)
-            ax.legend()
-        pad = (hi - lo) * 0.15 or hi * 0.01
-        ax.set_ylim(lo - pad, hi + pad * 2)
-        ax.text(
-            0.99,
-            0.01,
-            "y-axis truncated",
-            transform=ax.transAxes,
-            ha="right",
-            va="bottom",
-            fontsize=8,
-            color="gray",
-        )
-    save(fig, out_dir, "03_current.png", dpi)
+    fig.suptitle(STD_NOTE, fontsize=9, color="gray")
+    save(fig, out_dir, "02_current.png", dpi)
+
+
+def chart_power(models, order, idle, out_dir, dpi):
+    metric_chart(
+        models, order, idle, out_dir, dpi, "03_power.png",
+        "avg_power_mW", "std_power_mW",
+        "average power (mW)", "Average power during event",
+        truncate=True,
+    )  # fmt: skip
+
+
+def chart_energy(models, order, idle, out_dir, dpi):
+    metric_chart(
+        models, order, idle, out_dir, dpi, "04_energy.png",
+        "avg_energy_mJ", "std_energy_mJ",
+        "average energy per event (mJ, log scale)", "Energy per inference",
+        log=True,
+    )  # fmt: skip
+
+
+def chart_charge(models, order, idle, out_dir, dpi):
+    metric_chart(
+        models, order, idle, out_dir, dpi, "05_charge.png",
+        "avg_charge_mC", "std_charge_mC",
+        "average charge per event (mC, log scale)", "Charge per inference",
+        log=True,
+    )  # fmt: skip
 
 
 def chart_improvement(models, order, out_dir, dpi):
     rt = pair(models, "avg_runtime_ms", order)
-    ch = pair(models, "avg_charge_uC", order)
-    cu = pair(models, "avg_current_uA", order)
+    ch = pair(models, "avg_charge_mC", order)
+    cu = pair(models, "avg_current_mA", order)
 
     panels = [
         (
@@ -195,36 +257,46 @@ def chart_improvement(models, order, out_dir, dpi):
         ax.set_title(title)
         ax.grid(axis="y", alpha=0.3)
         ax.set_axisbelow(True)
-    save(fig, out_dir, "04_improvement.png", dpi)
+    save(fig, out_dir, "06_improvement.png", dpi)
 
 
-def chart_tradeoff(models, idle_current, out_dir, dpi):
+def chart_tradeoff(models, idle, out_dir, dpi):
     fig, ax = plt.subplots(figsize=(9, 6))
     for var in VARIANTS:
         sub = models.filter(pl.col("variant") == var)
-        ax.scatter(
-            sub["avg_runtime_ms"],
-            sub["avg_current_uA"],
-            s=70,
+        xerr = np.nan_to_num(sub["std_runtime_ms"].to_numpy().astype(float))
+        yerr = np.nan_to_num(sub["std_current_mA"].to_numpy().astype(float))
+        xv_all = sub["avg_runtime_ms"].to_numpy().astype(float)
+        # keep x error bars positive on the log axis
+        xlow = np.minimum(xerr, xv_all * 0.99)
+        ax.errorbar(
+            xv_all,
+            sub["avg_current_mA"],
+            xerr=np.vstack([xlow, xerr]),
+            yerr=yerr,
+            fmt="o",
+            ms=8,
+            capsize=3,
             color=COLORS[var],
             label=var,
             zorder=3,
         )
         for m, xv, yv in zip(
-            sub["model"], sub["avg_runtime_ms"], sub["avg_current_uA"]
+            sub["model"], sub["avg_runtime_ms"], sub["avg_current_mA"]
         ):
             ax.annotate(
                 m, (xv, yv), xytext=(5, 5), textcoords="offset points", fontsize=8
             )
-    if idle_current is not None:
-        ax.axhline(idle_current, color="gray", ls="--", lw=1, label="IDLE avg")
+    iv = idle_val(idle, "avg_current_mA")
+    if iv is not None:
+        ax.axhline(iv, color="gray", ls="--", lw=1.2, label=f"IDLE ({fmt(iv)} mA)")
     ax.set_xscale("log")
     ax.set_xlabel("average runtime (ms, log scale)")
-    ax.set_ylabel("average current (µA)")
-    ax.set_title("Runtime vs. current")
+    ax.set_ylabel("average current (mA)")
+    ax.set_title(f"Runtime vs. current ({STD_NOTE})")
     ax.grid(alpha=0.3)
     ax.legend()
-    save(fig, out_dir, "05_runtime_vs_current.png", dpi)
+    save(fig, out_dir, "07_runtime_vs_current.png", dpi)
 
 
 def chart_event_counts(models, order, out_dir, dpi):
@@ -236,12 +308,12 @@ def chart_event_counts(models, order, out_dir, dpi):
         ylabel="events detected",
         title="Events detected per pattern (sanity check)",
     )
-    save(fig, out_dir, "06_event_counts.png", dpi)
+    save(fig, out_dir, "08_event_counts.png", dpi)
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(
-        description="Charts from the per-pattern stats CSV."
+        description="Charts (milli units) from the per-pattern stats CSV."
     )
     parser.add_argument("csv_path", type=Path)
     parser.add_argument("--out-dir", type=Path, default=Path("charts"))
@@ -253,14 +325,17 @@ def main() -> None:
         parser.error(f"file not found: {args.csv_path}")
     args.out_dir.mkdir(parents=True, exist_ok=True)
 
-    models, order, idle_current = load(args.csv_path)
+    models, order, idle = load(args.csv_path)
+    o, d = args.out_dir, args.dpi
 
-    chart_runtime(models, order, args.out_dir, args.dpi)
-    chart_charge(models, order, args.out_dir, args.dpi)
-    chart_current(models, order, idle_current, args.out_dir, args.dpi)
-    chart_improvement(models, order, args.out_dir, args.dpi)
-    chart_tradeoff(models, idle_current, args.out_dir, args.dpi)
-    chart_event_counts(models, order, args.out_dir, args.dpi)
+    chart_runtime(models, order, idle, o, d)
+    chart_current(models, order, idle, o, d)
+    chart_power(models, order, idle, o, d)
+    chart_energy(models, order, idle, o, d)
+    chart_charge(models, order, idle, o, d)
+    chart_improvement(models, order, o, d)
+    chart_tradeoff(models, idle, o, d)
+    chart_event_counts(models, order, o, d)
 
     if args.show:
         plt.show()
