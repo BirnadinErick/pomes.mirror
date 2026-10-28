@@ -3,6 +3,7 @@ from pathlib import Path
 
 import polars as pl
 
+DEFAULT_SUPPLY_V = 5.0  # constant supply voltage used for power / energy
 IDLE = 0b1111_1111
 
 PATTERNS = [
@@ -28,8 +29,26 @@ LABELS = pl.DataFrame(
     schema={"pattern": pl.UInt8, "model": pl.String, "variant": pl.String},
 )
 
+# All internal computation is in micro units (uA, uC, uW, uJ) and ms.
+# Unit algebra: uA * V = uW, uC * V = uJ, uA * ms = nC (-> /1000 = uC).
+MICRO_SUFFIXES = ("_uA", "_uC", "_uW", "_uJ")
 
-def build_events(path: Path, dt_ms: float, min_samples: int) -> pl.DataFrame:
+
+def to_milli(df: pl.DataFrame) -> pl.DataFrame:
+    """Convert every *_uX column to *_mX (divide by 1000), keeping column order."""
+    return df.select(
+        [
+            (pl.col(c) / 1000).alias(f"{c[:-2]}m{c[-1]}")
+            if c.endswith(MICRO_SUFFIXES)
+            else pl.col(c)
+            for c in df.columns
+        ]
+    )
+
+
+def build_events(
+    path: Path, dt_ms: float, min_samples: int, supply_v: float
+) -> pl.DataFrame:
     """Split the log into contiguous runs of the same (mapped) bit pattern."""
     events = (
         pl.scan_parquet(path)
@@ -62,29 +81,60 @@ def build_events(path: Path, dt_ms: float, min_samples: int) -> pl.DataFrame:
     # Drop very short events (transition glitches between two model patterns).
     events = events.filter(pl.col("n_samples") >= min_samples)
 
-    return events.with_columns(
-        (pl.col("n_samples") * dt_ms).alias("duration_ms"),
-        # uA * ms = nC, so /1000 gives uC
-        (pl.col("sum_uA") * dt_ms / 1000).alias("charge_uC"),
-    ).join(LABELS, on="pattern", how="left")
+    return (
+        events.with_columns(
+            (pl.col("n_samples") * dt_ms).alias("duration_ms"),
+            # uA * ms = nC, so /1000 gives uC
+            (pl.col("sum_uA") * dt_ms / 1000).alias("charge_uC"),
+            (pl.col("mean_uA") / pl.col("peak_uA")).alias("avg_peak_ratio"),
+        )
+        .with_columns(
+            # uA * V = uW
+            (pl.col("mean_uA") * supply_v).alias("power_uW"),
+            (pl.col("peak_uA") * supply_v).alias("peak_power_uW"),
+            # uC * V = uJ
+            (pl.col("charge_uC") * supply_v).alias("energy_uJ"),
+        )
+        .join(LABELS, on="pattern", how="left")
+    )
 
 
-def per_pattern_stats(events: pl.DataFrame) -> pl.DataFrame:
+def per_pattern_stats(events: pl.DataFrame, supply_v: float) -> pl.DataFrame:
+    """Per-pattern statistics in micro units (uA, uC, uW, uJ) and ms.
+
+    "avg_*" = mean, "std_*" = sample standard deviation across events
+    (null when a pattern has only one event).
+    """
     return (
         events.group_by("pattern", "model", "variant")
         .agg(
             pl.len().alias("events"),
+            pl.col("n_samples").sum().alias("samples"),
             pl.col("duration_ms").mean().alias("avg_runtime_ms"),
             pl.col("duration_ms").std().alias("std_runtime_ms"),
             # sample-weighted: total current sum / total samples
             (pl.col("sum_uA").sum() / pl.col("n_samples").sum()).alias(
                 "avg_current_uA"
             ),
+            # spread of the per-event mean current across events
+            pl.col("mean_uA").std().alias("std_current_uA"),
+            pl.col("peak_uA").mean().alias("avg_peak_uA"),
+            pl.col("peak_uA").std().alias("std_peak_uA"),
             pl.col("peak_uA").max().alias("max_peak_uA"),
+            pl.col("avg_peak_ratio").mean().alias("avg_peak_ratio"),
+            pl.col("avg_peak_ratio").std().alias("std_peak_ratio"),
+            pl.col("power_uW").std().alias("std_power_uW"),
+            pl.col("peak_power_uW").max().alias("max_peak_power_uW"),
             pl.col("charge_uC").mean().alias("avg_charge_uC"),
+            pl.col("charge_uC").std().alias("std_charge_uC"),
             pl.col("charge_uC").sum().alias("total_charge_uC"),
+            pl.col("energy_uJ").mean().alias("avg_energy_uJ"),
+            pl.col("energy_uJ").std().alias("std_energy_uJ"),
+            pl.col("energy_uJ").sum().alias("total_energy_uJ"),
         )
         .with_columns(
+            # sample-weighted average power = avg current * V
+            (pl.col("avg_current_uA") * supply_v).alias("avg_power_uW"),
             pl.when(pl.col("model") == "IDLE")
             .then(pl.lit("all others"))
             .otherwise(
@@ -92,28 +142,56 @@ def per_pattern_stats(events: pl.DataFrame) -> pl.DataFrame:
                     lambda b: format(b, "08b"), return_dtype=pl.String
                 )
             )
-            .alias("bits")
-        )
-        .select(
-            "model",
-            "variant",
-            "bits",
-            "events",
-            "avg_runtime_ms",
-            "std_runtime_ms",
-            "avg_current_uA",
-            "max_peak_uA",
-            "avg_charge_uC",
-            "total_charge_uC",
+            .alias("bits"),
         )
         .sort("model", "variant")
     )
 
 
+def _pm(mean: float | None, std: float | None, d: int) -> str:
+    """Format 'mean ± std' with d decimals (std omitted if undefined)."""
+    if mean is None:
+        return "n/a"
+    if std is None or std != std:  # None or NaN
+        return f"{mean:.{d}f}"
+    return f"{mean:.{d}f} ± {std:.{d}f}"
+
+
+def summary_table(stats_micro: pl.DataFrame, decimals: int = 3) -> pl.DataFrame:
+    """Per-model table (IDLE excluded) in milli units, values as 'mean ± std'."""
+    d = decimals
+    m = to_milli(stats_micro.filter(pl.col("model") != "IDLE"))
+    # print(m.columns)
+    rows = []
+    for r in m.iter_rows(named=True):
+        rows.append(
+            {
+                "model": r["model"],
+                "variant": r["variant"],
+                "events": r["events"],
+                "samples": r["samples"],
+                "runtime [ms]": _pm(r["avg_runtime_ms"], r["std_runtime_ms"], d),
+                "avg current [mA]": _pm(r["avg_current_mA"], r["std_current_mA"], d),
+                "avg power [mW]": _pm(r["avg_power_mW"], r["std_power_mW"], d),
+                "avg energy [mJ]": _pm(r["avg_energy_mJ"], r["std_energy_mJ"], d),
+                "peak current [mA]": _pm(r["avg_peak_mA"], r["std_peak_mA"], d),
+                "max peak [mA]": _pm(r["max_peak_mA"], None, d),
+                "avg:peak": _pm(r["avg_peak_ratio"], r["std_peak_ratio"], d),
+            }
+        )
+    return pl.DataFrame(rows)
+
+
 def compare_variants(stats: pl.DataFrame) -> pl.DataFrame:
     base = stats.filter(pl.col("variant") == "baseline")
     opt = stats.filter(pl.col("variant") == "optimized")
-    cols = ["avg_runtime_ms", "avg_current_uA", "avg_charge_uC"]
+    cols = [
+        "avg_runtime_ms",
+        "avg_current_uA",
+        "avg_power_uW",
+        "avg_charge_uC",
+        "avg_energy_uJ",
+    ]
     joined = base.select("model", *cols).join(
         opt.select("model", *cols), on="model", suffix="_opt"
     )
@@ -146,22 +224,43 @@ def main() -> None:
         help="drop events shorter than this many samples (default 3)",
     )
     parser.add_argument(
+        "--voltage",
+        type=float,
+        default=DEFAULT_SUPPLY_V,
+        help=f"constant supply voltage in V (default {DEFAULT_SUPPLY_V})",
+    )
+    parser.add_argument(
+        "--decimals",
+        type=int,
+        default=3,
+        help="decimal places in the printed table (default 3)",
+    )
+    parser.add_argument(
         "--out-csv",
         type=Path,
         default=None,
-        help="optional: write the per-pattern table to this CSV",
+        help="optional: write the full per-pattern table (micro units) to this CSV",
     )
     args = parser.parse_args()
 
     if not args.parquet_path.is_file():
         parser.error(f"file not found: {args.parquet_path}")
 
-    events = build_events(args.parquet_path, args.sample_period_ms, args.min_samples)
-    stats = per_pattern_stats(events)
+    events = build_events(
+        args.parquet_path, args.sample_period_ms, args.min_samples, args.voltage
+    )
+    stats = per_pattern_stats(events, args.voltage)  # micro units
 
-    with pl.Config(tbl_cols=-1, tbl_rows=-1, tbl_width_chars=200, float_precision=3):
-        print(f"\n{events.height} events analysed\n")
-        print(stats)
+    with pl.Config(
+        tbl_cols=-1,
+        tbl_rows=-1,
+        tbl_width_chars=250,
+        float_precision=args.decimals,
+        fmt_str_lengths=50,
+    ):
+        print(f"\n{events.height} events analysed (V = {args.voltage} V)")
+        print("Values are mean ± std across events; units in milli.\n")
+        print(summary_table(stats, args.decimals))
         print("\nOptimized vs baseline (% change):\n")
         print(compare_variants(stats))
 
