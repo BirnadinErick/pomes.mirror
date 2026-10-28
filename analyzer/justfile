@@ -1,4 +1,4 @@
-run log_file parquet_file charts_dir:
-    uv run convert {{ log_file }}
-    uv run stats {{ parquet_file }} --out-csv stats.csv
+run log_file charts_dir:
+    uv run convert {{ log_file }}.csv
+    uv run stats parquets/{{ log_file }}.parquet --out-csv stats.csv
     uv run charts stats.csv --out-dir {{ charts_dir }}
