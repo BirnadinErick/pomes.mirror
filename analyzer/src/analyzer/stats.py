@@ -220,7 +220,7 @@ def main() -> None:
     parser.add_argument(
         "--min-samples",
         type=int,
-        default=3,
+        default=1,
         help="drop events shorter than this many samples (default 3)",
     )
     parser.add_argument(
