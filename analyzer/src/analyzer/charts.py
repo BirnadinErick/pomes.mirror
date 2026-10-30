@@ -1,6 +1,19 @@
 import argparse
 from pathlib import Path
 
+import matplotlib as mpl
+
+mpl.use("pgf")
+# Configure Matplotlib to use standard LaTeX formatting for PGF exports
+mpl.rcParams.update(
+    {
+        "pgf.texsystem": "pdflatex",
+        "font.family": "serif",
+        "text.usetex": True,
+        "pgf.rcfonts": False,  # Prevents inserting Matplotlib-specific font macros like \mathdefault
+    }
+)
+
 import matplotlib.pyplot as plt
 import numpy as np
 import polars as pl
@@ -9,6 +22,7 @@ COLORS = {"baseline": "#d1495b", "optimized": "#2e86ab"}
 VARIANTS = ("baseline", "optimized")
 MICRO_SUFFIXES = ("_uA", "_uC", "_uW", "_uJ")
 STD_NOTE = "error bars = 1 std across events"
+FIG_SIZE = (4.5, 4)
 
 
 def fmt(v: float) -> str:
@@ -40,6 +54,7 @@ def load(path: Path):
 
 
 def idle_val(idle: dict, col: str):
+    return None
     v = idle.get(col)
     return None if v is None or v != v else float(v)  # noqa: PLR0124 (this is a NaN check)
 
@@ -90,12 +105,12 @@ def grouped_bar(
         lows.append((vals - low).min())
         highs.append((vals + e).max())
 
-    if idle is not None:
-        ax.axhline(
-            idle, color="gray", ls="--", lw=1.2, label=f"IDLE ({fmt(idle)})", zorder=4
-        )
-        lows.append(idle)
-        highs.append(idle)
+    # if idle is not None:
+    # ax.axhline(
+    #     idle, color="gray", ls="--", lw=1.2, label=f"IDLE ({fmt(idle)})", zorder=4
+    # )
+    # lows.append(idle)
+    # highs.append(idle)
 
     if log:
         ax.set_yscale("log")
@@ -103,20 +118,20 @@ def grouped_bar(
         lo, hi = min(lows), max(highs)
         pad = (hi - lo) * 0.15 or hi * 0.01
         ax.set_ylim(lo - pad, hi + pad * 2)
-        ax.text(
-            0.99,
-            0.01,
-            "y-axis truncated",
-            transform=ax.transAxes,
-            ha="right",
-            va="bottom",
-            fontsize=8,
-            color="gray",
-        )
+    # ax.text(
+    #     0.99,
+    #     0.01,
+    #     "y-axis truncated",
+    #     transform=ax.transAxes,
+    #     ha="right",
+    #     va="bottom",
+    #     fontsize=8,
+    #     color="gray",
+    # )
     ax.set_xticks(x)
-    ax.set_xticklabels(names)
-    ax.set_ylabel(ylabel)
-    ax.set_title(title)
+    ax.set_xticklabels([(i if i != "RandomForest" else "RF") for i in names])
+    # ax.set_ylabel(ylabel)
+    # ax.set_title(title)
     ax.grid(axis="y", alpha=0.3)
     ax.set_axisbelow(True)
     ax.legend()
@@ -132,13 +147,13 @@ def save(fig, out_dir: Path, name: str, dpi: int):
 def metric_chart(
     models, order, idle, out_dir, dpi, fname, col, std_col, ylabel, title, **kw
 ):
-    fig, ax = plt.subplots(figsize=(9, 5))
+    fig, ax = plt.subplots(figsize=FIG_SIZE)
     grouped_bar(
         ax,
         order,
         pair(models, col, order),
         err=pair(models, std_col, order),
-        idle=idle_val(idle, col),
+        idle=None,
         ylabel=ylabel,
         title=f"{title} ({STD_NOTE})",
         **kw,
@@ -148,7 +163,7 @@ def metric_chart(
 
 def chart_runtime(models, order, idle, out_dir, dpi):
     metric_chart(
-        models, order, idle, out_dir, dpi, "01_runtime.png",
+        models, order, idle, out_dir, dpi, "01_runtime.pgf",
         "avg_runtime_ms", "std_runtime_ms",
         "average runtime per event (ms, log scale)", "Runtime per inference",
         log=True,
@@ -156,12 +171,10 @@ def chart_runtime(models, order, idle, out_dir, dpi):
 
 
 def chart_current(models, order, idle, out_dir, dpi):
-    fig, axes = plt.subplots(1, 2, figsize=(14, 5))
+    fig, axis = plt.subplots(figsize=FIG_SIZE)
     for ax, col, std_col, label, title in (
-        (axes[0], "avg_current_mA", "std_current_mA", "average current (mA)",
+        (axis, "avg_current_mA", "std_current_mA", "average current (mA)",
          "Average current during event"),
-        (axes[1], "avg_peak_mA", "std_peak_mA", "peak current (mA)",
-         "Peak current during event (mean of per-event peaks)"),
     ):  # fmt: skip
         grouped_bar(
             ax,
@@ -170,16 +183,16 @@ def chart_current(models, order, idle, out_dir, dpi):
             err=pair(models, std_col, order),
             idle=idle_val(idle, col),
             truncate=True,
-            ylabel=label,
-            title=title,
+            ylabel="",
+            title="",
         )
-    fig.suptitle(STD_NOTE, fontsize=9, color="gray")
-    save(fig, out_dir, "02_current.png", dpi)
+    # fig.suptitle(STD_NOTE, fontsize=9, color="gray")
+    save(fig, out_dir, "02_current.pgf", dpi)
 
 
 def chart_power(models, order, idle, out_dir, dpi):
     metric_chart(
-        models, order, idle, out_dir, dpi, "03_power.png",
+        models, order, idle, out_dir, dpi, "03_power.pgf",
         "avg_power_mW", "std_power_mW",
         "average power (mW)", "Average power during event",
         truncate=True,
@@ -188,7 +201,7 @@ def chart_power(models, order, idle, out_dir, dpi):
 
 def chart_energy(models, order, idle, out_dir, dpi):
     metric_chart(
-        models, order, idle, out_dir, dpi, "04_energy.png",
+        models, order, idle, out_dir, dpi, "04_energy.pgf",
         "avg_energy_mJ", "std_energy_mJ",
         "average energy per event (mJ, log scale)", "Energy per inference",
         log=True,
@@ -197,7 +210,7 @@ def chart_energy(models, order, idle, out_dir, dpi):
 
 def chart_charge(models, order, idle, out_dir, dpi):
     metric_chart(
-        models, order, idle, out_dir, dpi, "05_charge.png",
+        models, order, idle, out_dir, dpi, "05_charge.pgf",
         "avg_charge_mC", "std_charge_mC",
         "average charge per event (mC, log scale)", "Charge per inference",
         log=True,
@@ -256,7 +269,7 @@ def chart_improvement(models, order, out_dir, dpi):
         ax.set_title(title)
         ax.grid(axis="y", alpha=0.3)
         ax.set_axisbelow(True)
-    save(fig, out_dir, "06_improvement.png", dpi)
+    save(fig, out_dir, "06_improvement.pgf", dpi)
 
 
 def chart_tradeoff(models, idle, out_dir, dpi):
@@ -295,7 +308,7 @@ def chart_tradeoff(models, idle, out_dir, dpi):
     ax.set_title(f"Runtime vs. current ({STD_NOTE})")
     ax.grid(alpha=0.3)
     ax.legend()
-    save(fig, out_dir, "07_runtime_vs_current.png", dpi)
+    save(fig, out_dir, "07_runtime_vs_current.pgf", dpi)
 
 
 def chart_event_counts(models, order, out_dir, dpi):
@@ -307,7 +320,7 @@ def chart_event_counts(models, order, out_dir, dpi):
         ylabel="events detected",
         title="Events detected per pattern (sanity check)",
     )
-    save(fig, out_dir, "08_event_counts.png", dpi)
+    save(fig, out_dir, "08_event_counts.pgf", dpi)
 
 
 def main() -> None:
