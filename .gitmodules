@@ -13,3 +13,6 @@
 [submodule "extern/pompei"]
 	path = extern/pompei
 	url = git@mygit.th-deg.de:b-sneckerlabor/studentprojects/fischertechnik-ki-modell/brainchip_power_classification.git
+[submodule "firmware"]
+	path = firmware
+	url = git@mygit.th-deg.de:ba19066/pomes-daemon.git
