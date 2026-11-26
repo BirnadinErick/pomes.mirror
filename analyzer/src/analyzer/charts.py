@@ -3,6 +3,8 @@ from pathlib import Path
 
 import matplotlib as mpl
 
+from analyzer.plots import avg_peak_arrows_2, dumbbell_delta_2
+
 mpl.use("pgf")
 # Configure Matplotlib to use standard LaTeX formatting for PGF exports
 mpl.rcParams.update(
@@ -60,12 +62,106 @@ def idle_val(idle: dict, col: str):
 
 
 def pair(models: pl.DataFrame, col: str, order: list[str]) -> dict[str, np.ndarray]:
+    # print(models.columns)
     out = {}
     for var in VARIANTS:
         sub = models.filter(pl.col("variant") == var)
         lookup = dict(zip(sub["model"], sub[col]))
         out[var] = np.array([lookup[m] for m in order], dtype=float)
     return out
+
+
+def dumbbell_delta(
+    fig,
+    names,
+    data,
+    err=None,
+    delta_err=None,
+    lower_is_better=True,
+    xlabel="",
+    delta_xlabel="",
+    good="#2a9d8f",
+    bad="#e76f51",
+):
+    """Left: baseline vs optimized dumbbell per model (sorted by baseline).
+    Right: change from optimization (optimized - baseline) with error bars.
+    Bars are faded when |change| is within the error bar (not distinguishable from noise).
+    """
+    names = [("RF" if n == "RandomForest" else n) for n in names]
+    base = np.asarray(data["baseline"], float)
+    opt = np.asarray(data["optimized"], float)
+    e_b = np.nan_to_num(err["baseline"]) if err is not None else np.zeros_like(base)
+    e_o = np.nan_to_num(err["optimized"]) if err is not None else np.zeros_like(opt)
+
+    delta = opt - base
+    # best: pass delta_err computed from paired runs; fallback: quadrature sum
+    d_err = (
+        np.asarray(delta_err, float) if delta_err is not None else np.hypot(e_b, e_o)
+    )
+
+    order = np.argsort(base)  # smallest at the bottom, largest on top
+    y = np.arange(len(names))
+    lab = np.array(names)[order]
+
+    ax1, ax2 = fig.subplots(
+        1, 2, sharey=True, gridspec_kw={"width_ratios": [1.4, 1], "wspace": 0.08}
+    )
+
+    # --- left: dumbbell ---
+    ax1.hlines(y, base[order], opt[order], color="0.7", lw=2.5, zorder=1)
+    for var, vals, e in (("baseline", base, e_b), ("optimized", opt, e_o)):
+        ax1.errorbar(
+            vals[order],
+            y,
+            xerr=e[order],
+            fmt="o",
+            ms=6,
+            capsize=3,
+            color=COLORS[var],
+            label=var,
+            zorder=3,
+        )
+    ax1.set_yticks(y)
+    ax1.set_yticklabels(lab)
+    ax1.set_xlabel(xlabel)
+    ax1.grid(axis="x", alpha=0.3)
+    ax1.set_axisbelow(True)
+    ax1.legend(frameon=False, loc="best")
+
+    # --- right: change from optimization ---
+    d, de = delta[order], d_err[order]
+    improved = d < 0 if lower_is_better else d > 0
+    colors = np.where(improved, good, bad)
+    significant = np.abs(d) > de
+    for yi, di, ei, c, sig in zip(y, d, de, colors, significant):
+        ax2.barh(
+            yi,
+            di,
+            xerr=ei,
+            color=c,
+            alpha=1.0 if sig else 0.4,
+            capsize=3,
+            height=0.6,
+            error_kw={"lw": 1.2},
+        )
+        side = 1 if di >= 0 else -1
+        ax2.annotate(
+            f"{di:+.2f}",
+            (di + side * ei, yi),
+            xytext=(side * 4, 0),
+            textcoords="offset points",
+            ha="left" if side > 0 else "right",
+            va="center",
+            fontsize=8,
+        )
+    ax2.axvline(0, color="k", lw=1)
+    ax2.set_xlabel(delta_xlabel)
+    ax2.grid(axis="x", alpha=0.3)
+    ax2.set_axisbelow(True)
+    ax2.margins(x=0.25)  # room for the value labels
+    ax2.tick_params(axis="y", length=0)
+
+    return fig, (ax1, ax2)
 
 
 def grouped_bar(
@@ -137,8 +233,9 @@ def grouped_bar(
     ax.legend()
 
 
-def save(fig, out_dir: Path, name: str, dpi: int):
-    fig.tight_layout()
+def save(fig, out_dir: Path, name: str, dpi: int, tight=True):
+    if tight:
+        fig.tight_layout()
     path = out_dir / name
     fig.savefig(path, dpi=dpi)
     print(f"wrote {path}")
@@ -171,23 +268,39 @@ def chart_runtime(models, order, idle, out_dir, dpi):
 
 
 def chart_current(models, order, idle, out_dir, dpi):
-    fig, axis = plt.subplots(figsize=FIG_SIZE)
-    for ax, col, std_col, label, title in (
-        (axis, "avg_current_mA", "std_current_mA", "average current (mA)",
-         "Average current during event"),
-    ):  # fmt: skip
-        grouped_bar(
-            ax,
-            order,
-            pair(models, col, order),
-            err=pair(models, std_col, order),
-            idle=idle_val(idle, col),
-            truncate=True,
-            ylabel="",
-            title="",
-        )
-    # fig.suptitle(STD_NOTE, fontsize=9, color="gray")
-    save(fig, out_dir, "02_current.pgf", dpi)
+    # fig = plt.figure(figsize=(394.35522 / 72.27, 3))
+    # dumbbell_delta(
+    #     fig,
+    #     order,
+    #     pair(models, "avg_current_mA", order),
+    #     err=pair(models, "std_current_mA", order),
+    #     lower_is_better=True,
+    #     xlabel="average current (mA)",
+    #     delta_xlabel="change from optimization (mA)",
+    # )
+    # save(fig, out_dir, "02_current_old.pgf", dpi)
+    TEXT_W_IN = 394.35522 / 72.27
+
+    fig, ax = plt.subplots(figsize=(TEXT_W_IN, 3.2), layout="constrained")
+    avg_peak_arrows_2(
+        ax,
+        order,
+        avg=pair(models, "avg_current_mA", order),
+        peak=pair(models, "avg_peak_mA", order),  # use your real peak column name
+    )
+    save(fig, out_dir, "03_avg_vs_peak.pgf", dpi)
+
+    fig = plt.figure(figsize=(TEXT_W_IN, 4.6), layout="constrained")
+    dumbbell_delta_2(
+        fig,
+        order,
+        pair(models, "avg_current_mA", order),
+        err=pair(models, "std_current_mA", order),
+        lower_is_better=True,
+        xlabel="average current (mA)",
+        delta_xlabel="change from optimization (mA)",
+    )
+    save(fig, out_dir, "02_current.pgf", dpi, tight=False)
 
 
 def chart_power(models, order, idle, out_dir, dpi):

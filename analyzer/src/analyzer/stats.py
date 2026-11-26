@@ -7,16 +7,18 @@ DEFAULT_SUPPLY_V = 5.0  # constant supply voltage used for power / energy
 IDLE = 0b1111_1111
 
 PATTERNS = [
-    (0b0011_1110, "LDA", "baseline"),
-    (0b0011_1111, "LDA", "optimized"),
-    (0b0101_1110, "XGBoost", "baseline"),
-    (0b0101_1111, "XGBoost", "optimized"),
-    (0b0110_1110, "RandomForest", "baseline"),
-    (0b0110_1111, "RandomForest", "optimized"),
-    (0b0111_0110, "SVM", "baseline"),
-    (0b0111_0111, "SVM", "optimized"),
-    (0b0111_1010, "NN", "baseline"),
-    (0b0111_1011, "NN", "optimized"),
+    (0x21, "LDA", "baseline"),
+    (0x31, "LDA", "optimized"),
+    (0x22, "XGBoost", "baseline"),
+    (0x32, "XGBoost", "optimized"),
+    (0x23, "RandomForest", "baseline"),
+    (0x33, "RandomForest", "optimized"),
+    (0x24, "SVM", "baseline"),
+    (0x34, "SVM", "optimized"),
+    (0x25, "NN", "baseline"),
+    (0x35, "NN", "optimized"),
+    (0x26, "1DCNN", "baseline"),
+    (0x36, "1DCNN", "optimized"),
 ]
 KNOWN = [p for p, _, _ in PATTERNS]
 
