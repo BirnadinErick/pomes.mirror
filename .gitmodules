@@ -16,3 +16,6 @@
 [submodule "firmware"]
 	path = firmware
 	url = git@mygit.th-deg.de:ba19066/pomes-daemon.git
+[submodule "report"]
+	path = report
+	url = git@mygit.th-deg.de:ba19066/pomes-report.git
