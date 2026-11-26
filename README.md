@@ -5,21 +5,13 @@ its state/behaviour or lifetime etc.
 
 ## Structure
 
-- pompei: models, datasets usw.
-- reporter: binary to analyze the log file (CSV) from PPK2 Desktop App
-- daemon: application that will run the model and control PPK2
+- extern/onnx2c: app to convert onnx to c source code, to bind with rust
+- extern/pompei: models training repo, only used to get models+onnx files
+- firmware: cargo workspace with both feeder/DUT firmware
 
-## Workflow
+This repo contians git submodules, so always clone and init with `--recursive`
+flag.
 
-The project has 3 modules, indicating 3 things this project does. First, user
-generates a model and output the model weights. Then the daemon will take the
-model and the weights and execute it in an embedded device or SoC. The reporter
-will take the PPK2 log file and output accumulated statistics about the
-particular _Run_.
+---
 
-Each of these are isolated and included as submodules. The pinned submodules
-in this parent repo is meant to run with each other without any known issues.
-Any major changes in any submodules will be added as a tag with major version
-number incremented.
-
-> this repository uses SemVer for tagged versions
+Deggendorf 2026.
