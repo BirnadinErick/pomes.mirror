@@ -7,3 +7,9 @@
 [submodule "daemon"]
 	path = daemon
 	url = git@mygit.th-deg.de:ba19066/pomes-daemon.git
+[submodule "extern/onnx2c"]
+	path = extern/onnx2c
+	url = git@github.com:BirnadinErick/onnx2c.git
+[submodule "extern/pompei"]
+	path = extern/pompei
+	url = git@mygit.th-deg.de:b-sneckerlabor/studentprojects/fischertechnik-ki-modell/brainchip_power_classification.git
