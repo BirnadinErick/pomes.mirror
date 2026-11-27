@@ -37,3 +37,12 @@ build-all: (build dut) (build feeder)
 
 # Fetch both binaries without rebuilding
 pullbins: (pull dut) (pull feeder)
+
+# Preview plots in analyzer
+preview-plots:
+    cd analyzer
+    latexmk -pdf -interaction=nonstopmode preview.tex
+    cd ..
+
+# Shorthand syntax
+pplots: (preview-plots)
