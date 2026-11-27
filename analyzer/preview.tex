@@ -1,0 +1,33 @@
+\documentclass{article}
+\usepackage[active,tightpage]{preview}
+\usepackage{pgf}
+\usepackage{graphicx}
+\graphicspath{{v11/}}
+\usepackage{lmodern}
+\usepackage[T1]{fontenc}
+\usepackage{amsmath}
+\setlength\PreviewBorder{5pt}
+\PreviewEnvironment{plot}
+\newenvironment{plot}{}{}
+
+\newcommand{\showplot}[1]{%
+  \begin{plot}%
+    \vbox{%
+      \hbox{\ttfamily\small \detokenize{#1}.pgf}%
+      \vskip 4pt
+      \hbox{\input{v11/#1.pgf}}%
+    }%
+  \end{plot}%
+}
+
+\begin{document}
+\showplot{01_runtime}
+\showplot{02_current}
+\showplot{03_avg_vs_peak}
+\showplot{03_power}
+\showplot{04_energy}
+\showplot{05_charge}
+\showplot{06_improvement}
+\showplot{07_runtime_vs_current}
+\showplot{08_event_counts}
+\end{document}
