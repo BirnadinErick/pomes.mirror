@@ -9,12 +9,11 @@ feeder      := "daemon-feeder"
 
 # List available recipes
 default:
-    @just --list
+    @just --list# Build a package on the remote machine
 
-# Build a package on the remote machine
 [private]
-build pkg:
-    ssh {{host}} '{{remote_env}} && cd {{remote_dir}} && cargo build --release --package {{pkg}}'
+build pkg *features:
+    ssh {{host}} '{{remote_env}} && cd {{remote_dir}} && cargo build --release --package {{pkg}} {{ if features == "" { "" } else { " --no-default-features --features " + replace(features, " ", ",") } }}'
 
 # Copy a built binary from the remote machine
 [private]
@@ -23,26 +22,14 @@ pull pkg:
     scp {{host}}:{{remote_dir}}/target/{{target}}/release/{{pkg}} {{artifacts}}/
 
 # Build remotely, fetch, and flash a package
-flash pkg: (build pkg) (pull pkg)
+flash pkg *features: (build pkg features) (pull pkg)
     espflash flash --monitor {{artifacts}}/{{pkg}}
 
 # Build, fetch, and flash the DUT firmware
-infer: (flash dut)
+infer *features: (flash dut features)
 
 # Build, fetch, and flash the feeder firmware
-feed: (flash feeder)
+feed *features: (flash feeder features)
 
 # Build both packages remotely
-build-all: (build dut) (build feeder)
-
-# Fetch both binaries without rebuilding
-pullbins: (pull dut) (pull feeder)
-
-# Preview plots in analyzer
-preview-plots:
-    cd analyzer
-    latexmk -pdf -interaction=nonstopmode preview.tex
-    cd ..
-
-# Shorthand syntax
-pplots: (preview-plots)
+build-all *features: (build dut features) (build feeder features)
