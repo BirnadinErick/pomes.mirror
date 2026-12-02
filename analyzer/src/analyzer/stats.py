@@ -19,6 +19,8 @@ PATTERNS = [
     (0x35, "NN", "optimized"),
     (0x26, "1DCNN", "baseline"),
     (0x36, "1DCNN", "optimized"),
+    (0x27, "2DCNN", "STFT"),
+    (0x28, "2DCNN", "CWT"),
 ]
 KNOWN = [p for p, _, _ in PATTERNS]
 
