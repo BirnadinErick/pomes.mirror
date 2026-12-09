@@ -7,6 +7,9 @@ DEFAULT_SUPPLY_V = 5.0  # constant supply voltage used for power / energy
 IDLE = 0b1111_1111
 
 PATTERNS = [
+    #
+    # ESP32 Models
+    #
     (0x21, "LDA", "baseline"),
     (0x31, "LDA", "optimized"),
     (0x22, "XGBoost", "baseline"),
@@ -21,6 +24,26 @@ PATTERNS = [
     (0x36, "1DCNN", "optimized"),
     (0x27, "2DCNN", "STFT"),
     (0x28, "2DCNN", "CWT"),
+    (0x29, "2DCNN", "DS-STFT"),
+    (0x2A, "2DCNN", "DS-CWT"),
+    #
+    # AKIDA Models
+    #
+    (0x48, "2DCNN-AKD", "STFT"),
+    (0x49, "2DCNN-AKD", "CWT"),
+    (0x4A, "2DCNN-AKD", "KWS-STFT"),
+    (0x4B, "2DCNN-AKD", "KWS-CWT"),
+    (0x4C, "2DCNN-AKD", "VGG-STFT"),
+    (0x4D, "2DCNN-AKD", "VGG-CWT"),
+    #
+    # AKIDA Models - FTSF
+    #
+    (0x58, "2DCNN-AKD", "STFT"),
+    (0x59, "2DCNN-AKD", "CWT"),
+    (0x5A, "2DCNN-AKD", "KWS-STFT"),
+    (0x5B, "2DCNN-AKD", "KWS-CWT"),
+    (0x5C, "2DCNN-AKD", "VGG-STFT"),
+    (0x5D, "2DCNN-AKD", "VGG-CWT"),
 ]
 KNOWN = [p for p, _, _ in PATTERNS]
 
