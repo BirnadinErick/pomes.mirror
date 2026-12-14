@@ -26,6 +26,14 @@ PATTERNS = [
     (0x28, "2DCNN", "CWT"),
     (0x29, "2DCNN", "DS-STFT"),
     (0x2A, "2DCNN", "DS-CWT"),
+    (0xA6, "1DCNN", "Quantized"),
+    (0xA7, "1DCNN", "Raw Quantized"),
+    (0xA8, "2DCNN", "STFT33 Quantized"),
+    (0xA9, "2DCNN", "CWT125 Quantized"),
+    (0xAA, "2DCNN", "DSSTFT Quantized"),
+    (0xAB, "2DCNN", "DSCWT Quantized"),
+    (0xAC, "2DCNN", "VGGSTFT Quantized"),
+    (0xAD, "2DCNN", "VGGCWT Quantized"),
     #
     # AKIDA Models
     #
