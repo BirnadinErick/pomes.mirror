@@ -13,6 +13,7 @@ dependencies = ["matplotlib>=3.11.2", "polars>=2.1.0"]
 convert = "analyzer.convert:main"
 stats = "analyzer.stats:main"
 charts = "analyzer.charts:main"
+combine = "analyzer.combine:main"
 
 [build-system]
 requires = ["uv_build>=0.12.5,<0.13.0"]

@@ -2,3 +2,9 @@ run log_file charts_dir:
     uv run convert {{ log_file }}.csv
     uv run stats parquets/{{ log_file }}.parquet --out-csv stats.csv
     uv run charts stats.csv --out-dir {{ charts_dir }}
+
+# Combine the per-model CSV logs in a directory into one statistics table.
+# Converts each CSV to Parquet, pools the events, and writes the combined
+# stats table back into the same directory (default: <logs_dir>/stats-combined.csv).
+combine logs_dir:
+    uv run combine {{ logs_dir }}

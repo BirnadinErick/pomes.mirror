@@ -3,6 +3,7 @@ from pathlib import Path
 
 import matplotlib as mpl
 
+from analyzer import ensure_utf8_stdio
 from analyzer.plots import avg_peak_arrows_2, dumbbell_delta_2
 
 mpl.use("pgf")
@@ -445,6 +446,8 @@ def main() -> None:
     parser.add_argument("--dpi", type=int, default=150)
     parser.add_argument("--show", action="store_true", help="also open the figures")
     args = parser.parse_args()
+
+    ensure_utf8_stdio()
 
     if not args.csv_path.is_file():
         parser.error(f"file not found: {args.csv_path}")

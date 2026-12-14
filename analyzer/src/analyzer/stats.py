@@ -3,6 +3,8 @@ from pathlib import Path
 
 import polars as pl
 
+from analyzer import ensure_utf8_stdio
+
 DEFAULT_SUPPLY_V = 5.0  # constant supply voltage used for power / energy
 IDLE = 0b1111_1111
 
@@ -277,6 +279,8 @@ def main() -> None:
         help="optional: write the full per-pattern table (micro units) to this CSV",
     )
     args = parser.parse_args()
+
+    ensure_utf8_stdio()
 
     if not args.parquet_path.is_file():
         parser.error(f"file not found: {args.parquet_path}")

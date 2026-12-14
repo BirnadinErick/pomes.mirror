@@ -3,6 +3,8 @@ from pathlib import Path
 
 import polars as pl
 
+from analyzer.stats import IDLE
+
 
 def convert_parquet(path: Path, out_dir: Path) -> Path:
     schema = {
@@ -24,7 +26,14 @@ def convert_parquet(path: Path, out_dir: Path) -> Path:
             }
         )
         .with_columns(
-            pl.col("bits_str").str.to_integer(base=2).cast(pl.UInt8).alias("bits")
+            # Some captures carry malformed / placeholder D0-D7 entries (e.g.
+            # "----0000"). Parse non-strictly and map any unparseable value to
+            # the IDLE pattern, matching stats.py's "unknown -> IDLE" rule.
+            pl.col("bits_str")
+            .str.to_integer(base=2, strict=False)
+            .cast(pl.UInt8, strict=False)
+            .fill_null(IDLE)
+            .alias("bits")
         )
         .drop("bits_str")
         .sink_parquet(output, compression="zstd")

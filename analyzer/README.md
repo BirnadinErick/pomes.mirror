@@ -43,6 +43,20 @@ uv run charts stats.csv --out-dir <charts_dir> [--dpi 150] [--show]
 `--min-samples` (drop events shorter than N samples), `--voltage` (constant
 supply voltage for power/energy, default 5.0 V), `--decimals`, `--out-csv`.
 
+When a capture is split across several CSVs (each holding only some of the
+models), combine them into one statistics table. This converts each CSV to
+Parquet, pools the events, and writes the combined table back into the same
+directory (default `<logs_dir>/stats-combined.csv`):
+
+```sh
+just combine <logs_dir>                 # example: just combine ppk-messungen
+# equivalent manual form (no charts step):
+uv run combine <logs_dir> [--out-csv <table.csv>] [--parquet-dir parquets]
+```
+
+It accepts the same `--sample-period-ms`, `--min-samples`, `--voltage`, and
+`--decimals` flags as `stats`. Plot generation is not part of this step.
+
 ## Working Process
 
 ```
@@ -60,7 +74,9 @@ supply voltage for power/energy, default 5.0 V), `--decimals`, `--out-csv`.
 - **convert** (`src/analyzer/convert.py`): reads a PPK2 CSV with columns
   `Timestamp(ms)`, `Current(uA)`, `D0-D7` (8-char binary string); renames to
   `time_ms`, `current_uA`, parses `D0-D7` to a `UInt8` `bits` column, and writes
-  zstd-compressed Parquet into `parquets/` (name = CSV stem).
+  zstd-compressed Parquet into `parquets/` (name = CSV stem). Malformed or
+  placeholder `D0-D7` values (e.g. `----0000`) are mapped to `IDLE` (0xFF)
+  instead of failing the parse.
 - **stats** (`src/analyzer/stats.py`):
   - Maps each sample's 8-bit pattern to (model, variant) via the `PATTERNS`
     table in `stats.py`; unknown patterns are treated as `IDLE` (0xFF).
@@ -95,6 +111,11 @@ supply voltage for power/energy, default 5.0 V), `--decimals`, `--out-csv`.
   Bars are faded when the change is within 1 std of the events (not
   distinguishable from noise).
 
+- **combine** (`src/analyzer/combine.py`): the multi-log path. Point it at a
+  directory of per-model CSVs; it converts each to Parquet, builds the per-log
+  events, pools them into one table, and writes the combined per-pattern stats
+  back into that same directory (no charts).
+
 ## Pattern Codes
 
 The `D0-D7` bits encode which model/variant is executing; `11111111` (0xFF)
@@ -117,12 +138,13 @@ When adding a new model to the device, add its code to `PATTERNS`; `KNOWN`,
 
 ```
 analyzer/
-├── justfile                 # run LOG_FILE CHARTS_DIR -> convert+stats+charts
-├── pyproject.toml           # project metadata, scripts: convert/stats/charts
+├── justfile                 # run LOG_FILE CHARTS_DIR | combine LOGS_DIR
+├── pyproject.toml           # project metadata, scripts: convert/stats/charts/combine
 ├── .python-version          # 3.14 (managed by uv)
 ├── src/analyzer/
 │   ├── convert.py           # CSV -> Parquet
 │   ├── stats.py             # event split + per-pattern stats + PATTERNS table
+│   ├── combine.py           # directory of CSVs -> one combined stats table
 │   ├── charts.py            # stats CSV -> PGF figures
 │   └── plots.py             # reusable matplotlib figure builders
 ├── parquets/                # converted logs (one Parquet per CSV)
