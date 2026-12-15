@@ -48,12 +48,12 @@ PATTERNS = [
     #
     # AKIDA Models - FTSF
     #
-    (0x58, "2DCNN-AKD", "STFT"),
-    (0x59, "2DCNN-AKD", "CWT"),
-    (0x5A, "2DCNN-AKD", "KWS-STFT"),
-    (0x5B, "2DCNN-AKD", "KWS-CWT"),
-    (0x5C, "2DCNN-AKD", "VGG-STFT"),
-    (0x5D, "2DCNN-AKD", "VGG-CWT"),
+    (0x58, "2DCNN-AKD-FTSF", "STFT"),
+    (0x59, "2DCNN-AKD-FTSF", "CWT"),
+    (0x5A, "2DCNN-AKD-FTSF", "KWS-STFT"),
+    (0x5B, "2DCNN-AKD-FTSF", "KWS-CWT"),
+    (0x5C, "2DCNN-AKD-FTSF", "VGG-STFT"),
+    (0x5D, "2DCNN-AKD-FTSF", "VGG-CWT"),
 ]
 KNOWN = [p for p, _, _ in PATTERNS]
 
@@ -86,7 +86,13 @@ def to_milli(df: pl.DataFrame) -> pl.DataFrame:
 def build_events(
     path: Path, dt_ms: float, min_samples: int, supply_v: float
 ) -> pl.DataFrame:
-    """Split the log into contiguous runs of the same (mapped) bit pattern."""
+    """Split the log into contiguous runs of the same (mapped) bit pattern.
+
+    Returns events tagged with the log's file name (``log``) so that
+    :func:`per_pattern_stats` can drop the first and last event per log
+    (they are cut off by the start/stop of the capture) before pooling.
+    """
+    log_name = path.stem
     events = (
         pl.scan_parquet(path)
         # Any pattern not in the table becomes IDLE, per sample.
@@ -94,10 +100,11 @@ def build_events(
             pl.when(pl.col("bits").is_in(KNOWN))
             .then(pl.col("bits"))
             .otherwise(pl.lit(IDLE, dtype=pl.UInt8))
-            .alias("bits")
+            .alias("bits"),
+            pl.lit(log_name).alias("log"),
         )
         .with_columns(pl.col("bits").rle_id().alias("seg"))
-        .group_by("seg", maintain_order=True)
+        .group_by("seg", "log", maintain_order=True)
         .agg(
             pl.col("bits").first().alias("pattern"),
             pl.col("time_ms").first().alias("t_start_ms"),
@@ -110,9 +117,11 @@ def build_events(
         .sort("seg")
     )
 
-    # The first and last events are cut off by the start/stop of the capture.
+    # The first and last events of each log are cut off by the start/stop
+    # of the capture; drop them per log.
     events = events.filter(
-        (pl.col("seg") > pl.col("seg").min()) & (pl.col("seg") < pl.col("seg").max())
+        (pl.col("seg") > pl.col("seg").min().over("log"))
+        & (pl.col("seg") < pl.col("seg").max().over("log"))
     )
 
     # Drop very short events (transition glitches between two model patterns).
