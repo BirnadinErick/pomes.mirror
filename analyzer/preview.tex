@@ -2,32 +2,32 @@
 \usepackage[active,tightpage]{preview}
 \usepackage{pgf}
 \usepackage{graphicx}
-\graphicspath{{v11/}}
+\graphicspath{{v18122026/}}
 \usepackage{lmodern}
 \usepackage[T1]{fontenc}
 \usepackage{amsmath}
+
+\def\mathdefault#1{#1}
 \setlength\PreviewBorder{5pt}
-\PreviewEnvironment{plot}
-\newenvironment{plot}{}{}
+\PreviewEnvironment{plotbox}
 
 \newcommand{\showplot}[1]{%
-  \begin{plot}%
+  \begin{plotbox}%
     \vbox{%
       \hbox{\ttfamily\small \detokenize{#1}.pgf}%
       \vskip 4pt
-      \hbox{\input{v11/#1.pgf}}%
+      \hbox{\input{v18122026/#1.pgf}}%
     }%
-  \end{plot}%
+  \end{plotbox}%
 }
 
 \begin{document}
-\showplot{01_runtime}
-\showplot{02_current}
-\showplot{03_avg_vs_peak}
-\showplot{03_power}
-\showplot{04_energy}
-\showplot{05_charge}
-\showplot{06_improvement}
-\showplot{07_runtime_vs_current}
-\showplot{08_event_counts}
+\showplot{01_avg_current}
+\showplot{02_avg_power}
+\showplot{03_avg_energy}
+\showplot{04_avg_runtime}
+\showplot{05_peak_to_avg_ratio}
+\showplot{06_time_vs_energy_vs_accuracy}
+\showplot{07_peak_vs_avg_current}
+\showplot{08_accuracy_vs_energy}
 \end{document}

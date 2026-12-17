@@ -8,3 +8,20 @@ run log_file charts_dir:
 # stats table back into the same directory (default: <logs_dir>/stats-combined.csv).
 combine logs_dir:
     uv run combine {{ logs_dir }}
+
+# Default paths (override from CLI if needed)
+stats := "stats-combined.csv"
+bench := "benchmark_all_models.csv"
+out_dir := "charts"
+dpi := "300"
+
+# Generate PNG and PGF benchmark plots
+plot stats=stats bench=bench out_dir=out_dir dpi=dpi:
+    uv run python src/analyzer/plots.py \
+        --stats "{{ stats }}" \
+        --bench "{{ bench }}" \
+        --out-dir "{{ out_dir }}" \
+        --dpi "{{ dpi }}"
+
+preview tex="preview.tex" out_dir="build":
+    latexmk -pdf -outdir="{{ out_dir }}" -interaction=nonstopmode -halt-on-error "{{ tex }}"

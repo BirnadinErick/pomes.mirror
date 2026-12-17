@@ -4,7 +4,7 @@ from pathlib import Path
 import matplotlib as mpl
 
 from analyzer import ensure_utf8_stdio
-from analyzer.plots import avg_peak_arrows_2, dumbbell_delta_2
+from analyzer.plots_old import avg_peak_arrows_2, dumbbell_delta_2
 
 mpl.use("pgf")
 # Configure Matplotlib to use standard LaTeX formatting for PGF exports
