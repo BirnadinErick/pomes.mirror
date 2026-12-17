@@ -250,46 +250,46 @@ def group_legend(fig, groups_present, y=0.0, ncol=3):
 # 3. Family A - bar + range (dumbbell) per metric
 # ---------------------------------------------------------------------------
 METRIC_SPECS = [
-    dict(
-        stem="A1_avg_current",
-        avg="avg_current_mA",
-        std="std_current_mA",
-        mx="max_peak_mA",
-        label="Average current (mA)",
-        title="Average current per model",
-        idle="current",
-        log=False,
-    ),
-    dict(
-        stem="A2_avg_power",
-        avg="avg_power_mW",
-        std="std_power_mW",
-        mx="max_peak_power_mW",
-        label="Average power (mW)",
-        title="Average power per model",
-        idle="power",
-        log=False,
-    ),
-    dict(
-        stem="A3_avg_energy",
-        avg="avg_energy_uJ",
-        std="std_energy_uJ",
-        mx=None,
-        label="Energy per inference (µJ, log)",
-        title="Energy per inference per model",
-        idle=None,
-        log=True,
-    ),
-    dict(
-        stem="A4_avg_runtime",
-        avg="avg_runtime_ms",
-        std="std_runtime_ms",
-        mx=None,
-        label="Runtime per inference (ms, log)",
-        title="Inference time per model",
-        idle=None,
-        log=True,
-    ),
+    {
+        "stem": "A1_avg_current",
+        "avg": "avg_current_mA",
+        "std": "std_current_mA",
+        "mx": "max_peak_mA",
+        "label": "Average current (mA)",
+        "title": "Average current per model",
+        "idle": "current",
+        "log": False,
+    },
+    {
+        "stem": "A2_avg_power",
+        "avg": "avg_power_mW",
+        "std": "std_power_mW",
+        "mx": "max_peak_power_mW",
+        "label": "Average power (mW)",
+        "title": "Average power per model",
+        "idle": "power",
+        "log": False,
+    },
+    {
+        "stem": "A3_avg_energy",
+        "avg": "avg_energy_uJ",
+        "std": "std_energy_uJ",
+        "mx": None,
+        "label": "Energy per inference (µJ, log)",
+        "title": "Energy per inference per model",
+        "idle": None,
+        "log": True,
+    },
+    {
+        "stem": "A4_avg_runtime",
+        "avg": "avg_runtime_ms",
+        "std": "std_runtime_ms",
+        "mx": None,
+        "label": "Runtime per inference (ms, log)",
+        "title": "Inference time per model",
+        "idle": None,
+        "log": True,
+    },
 ]
 
 
@@ -480,15 +480,25 @@ def pairs_chart(df, out_dir, dpi, pgf):
         bars, ticks, tlabels = [], [], []
         for i, (m, nice) in enumerate(PAIR_MODELS):
             b, o = idx.get((m, "baseline")), idx.get((m, "optimized"))
-            bars.append(dict(x=i - 0.2, h=num(b, avg), err=num(b, std), color=C_BASE))
-            bars.append(dict(x=i + 0.2, h=num(o, avg), err=num(o, std), color=C_OPT))
+            bars.append(
+                {"x": i - 0.2, "h": num(b, avg), "err": num(b, std), "color": C_BASE}
+            )
+            bars.append(
+                {"x": i + 0.2, "h": num(o, avg), "err": num(o, std), "color": C_OPT}
+            )
             ticks.append(i)
             tlabels.append(nice)
         k0 = len(PAIR_MODELS) + 0.4
         for j, (var, nice) in enumerate(PAIR_AKIDA_REFS):
             r = idx.get(("2DCNN-AKD", var))
             bars.append(
-                dict(x=k0 + j, h=num(r, avg), err=num(r, std), color=C_AKD, w=0.5)
+                {
+                    "x": k0 + j,
+                    "h": num(r, avg),
+                    "err": num(r, std),
+                    "color": C_AKD,
+                    "w": 0.5,
+                }
             )
             ticks.append(k0 + j)
             tlabels.append(nice)
@@ -607,7 +617,13 @@ def cnn_precision_chart(df, out_dir, dpi, pgf):
             ]
             for r, c, off in rows:
                 bars.append(
-                    dict(x=i + off, h=num(r, avg), err=num(r, std), color=c, w=0.25)
+                    {
+                        "x": i + off,
+                        "h": num(r, avg),
+                        "err": num(r, std),
+                        "color": c,
+                        "w": 0.25,
+                    }
                 )
             ticks.append(i)
             tl.append(fam)
@@ -806,7 +822,13 @@ def place_labels(ax, xs, ys, ids, bold=(), fontsize=6.8):
             fontweight="bold" if pid in bold else "normal",
             color="#111",
             zorder=6,
-            arrowprops=dict(arrowstyle="-", color="#777", lw=0.4, shrinkA=0, shrinkB=2)
+            arrowprops={
+                "arrowstyle": "-",
+                "color": "#777",
+                "lw": 0.4,
+                "shrinkA": 0,
+                "shrinkB": 2,
+            }
             if r > 12
             else None,
         )
@@ -1041,7 +1063,7 @@ def mean_std_chart(df, out_dir, dpi, pgf):
         d = df.filter(pl.col(sd).cast(pl.Float64) > 0)
         ax.set_xscale("log")
         ax.set_yscale("log")
-        xs, ys, ids = scatter_numbered(ax, d, m, sd, size=55)
+        _xs, _ys, _ids = scatter_numbered(ax, d, m, sd, size=55)
         ax.margins(x=0.08, y=0.10)
         xl, yl = ax.get_xlim(), ax.get_ylim()
         x = np.logspace(np.log10(xl[0]), np.log10(xl[1]), 50)
