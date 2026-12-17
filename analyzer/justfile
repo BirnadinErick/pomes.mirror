@@ -16,12 +16,12 @@ out_dir := "charts"
 dpi := "300"
 
 # Generate PNG and PGF benchmark plots
-plot stats=stats bench=bench out_dir=out_dir dpi=dpi:
+plot stats=stats bench=bench out_dir=out_dir dpi=dpi *args:
     uv run python src/analyzer/plots.py \
         --stats "{{ stats }}" \
         --bench "{{ bench }}" \
         --out-dir "{{ out_dir }}" \
-        --dpi "{{ dpi }}"
+        --dpi "{{ dpi }}" {{ args }}
 
-preview tex="preview.tex" out_dir="build":
-    latexmk -pdf -outdir="{{ out_dir }}" -interaction=nonstopmode -halt-on-error "{{ tex }}"
+preview tex="preview.tex" out_dir="build" *args:
+    latexmk -pdf -outdir="{{ out_dir }}" -interaction=nonstopmode -halt-on-error "{{ tex }}" {{ args }}
