@@ -45,8 +45,12 @@ def combine_events(
     min_samples: int,
     supply_v: float,
     out_csv: Path | None = None,
+    force: bool = False,
 ) -> tuple[pl.DataFrame, list[Path]]:
     """Convert each CSV to Parquet, build per-log events, and pool them.
+
+    If a Parquet file with the same stem already exists in ``parquet_dir``, it
+    is reused instead of re-converting, unless ``force`` is set.
 
     Returns the concatenated event frame and the list of input CSVs used.
     """
@@ -56,8 +60,12 @@ def combine_events(
 
     frames: list[pl.DataFrame] = []
     for csv in csvs:
-        parquet = convert_parquet(csv, parquet_dir)
-        print(f"Wrote {parquet}")
+        parquet = parquet_dir / f"{csv.stem}.parquet"
+        if parquet.is_file() and not force:
+            print(f"Reusing {parquet}")
+        else:
+            parquet = convert_parquet(csv, parquet_dir)
+            print(f"Wrote {parquet}")
         events = build_events(parquet, dt_ms, min_samples, supply_v)
         if events.height:
             frames.append(events)
@@ -114,6 +122,12 @@ def main() -> None:
         default=None,
         help="where to write the combined table (default: <dir_path>/stats-combined.csv)",
     )
+    parser.add_argument(
+        "-F",
+        "--force",
+        action="store_true",
+        help="re-convert CSVs to Parquet even if a Parquet file already exists",
+    )
     args = parser.parse_args()
 
     ensure_utf8_stdio()
@@ -130,6 +144,7 @@ def main() -> None:
         args.min_samples,
         args.voltage,
         out_csv=out_csv,
+        force=args.force,
     )
     stats = per_pattern_stats(events, args.voltage)  # micro units
 
