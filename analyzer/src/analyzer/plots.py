@@ -8,6 +8,8 @@ Chart families
        open diamond  = max peak (current / power only), dotted stem from the mean
   B. baseline vs optimized pairs (grouped bars, small multiples) + % change chart
        Akida models are shown as extra reference bars (they have no baseline/optimized pair)
+  D. trade-off scatters with numbered points + key below: accuracy vs energy / time (Pareto),
+     time vs power (iso-energy lines), peak vs avg current, mean vs std
   C. 2D-CNN precision study: FP32 vs INT8 (ESP32) vs Akida 4-bit, per input family
        grouped bars per metric + gain-factor chart (FP32 / x)
 
@@ -248,46 +250,46 @@ def group_legend(fig, groups_present, y=0.0, ncol=3):
 # 3. Family A - bar + range (dumbbell) per metric
 # ---------------------------------------------------------------------------
 METRIC_SPECS = [
-    {
-        "stem": "A1_avg_current",
-        "avg": "avg_current_mA",
-        "std": "std_current_mA",
-        "mx": "max_peak_mA",
-        "label": "Average current (mA)",
-        "title": "Average current per model",
-        "idle": "current",
-        "log": False,
-    },
-    {
-        "stem": "A2_avg_power",
-        "avg": "avg_power_mW",
-        "std": "std_power_mW",
-        "mx": "max_peak_power_mW",
-        "label": "Average power (mW)",
-        "title": "Average power per model",
-        "idle": "power",
-        "log": False,
-    },
-    {
-        "stem": "A3_avg_energy",
-        "avg": "avg_energy_uJ",
-        "std": "std_energy_uJ",
-        "mx": None,
-        "label": "Energy per inference (µJ, log)",
-        "title": "Energy per inference per model",
-        "idle": None,
-        "log": True,
-    },
-    {
-        "stem": "A4_avg_runtime",
-        "avg": "avg_runtime_ms",
-        "std": "std_runtime_ms",
-        "mx": None,
-        "label": "Runtime per inference (ms, log)",
-        "title": "Inference time per model",
-        "idle": None,
-        "log": True,
-    },
+    dict(
+        stem="A1_avg_current",
+        avg="avg_current_mA",
+        std="std_current_mA",
+        mx="max_peak_mA",
+        label="Average current (mA)",
+        title="Average current per model",
+        idle="current",
+        log=False,
+    ),
+    dict(
+        stem="A2_avg_power",
+        avg="avg_power_mW",
+        std="std_power_mW",
+        mx="max_peak_power_mW",
+        label="Average power (mW)",
+        title="Average power per model",
+        idle="power",
+        log=False,
+    ),
+    dict(
+        stem="A3_avg_energy",
+        avg="avg_energy_uJ",
+        std="std_energy_uJ",
+        mx=None,
+        label="Energy per inference (µJ, log)",
+        title="Energy per inference per model",
+        idle=None,
+        log=True,
+    ),
+    dict(
+        stem="A4_avg_runtime",
+        avg="avg_runtime_ms",
+        std="std_runtime_ms",
+        mx=None,
+        label="Runtime per inference (ms, log)",
+        title="Inference time per model",
+        idle=None,
+        log=True,
+    ),
 ]
 
 
@@ -478,25 +480,15 @@ def pairs_chart(df, out_dir, dpi, pgf):
         bars, ticks, tlabels = [], [], []
         for i, (m, nice) in enumerate(PAIR_MODELS):
             b, o = idx.get((m, "baseline")), idx.get((m, "optimized"))
-            bars.append(
-                {"x": i - 0.2, "h": num(b, avg), "err": num(b, std), "color": C_BASE}
-            )
-            bars.append(
-                {"x": i + 0.2, "h": num(o, avg), "err": num(o, std), "color": C_OPT}
-            )
+            bars.append(dict(x=i - 0.2, h=num(b, avg), err=num(b, std), color=C_BASE))
+            bars.append(dict(x=i + 0.2, h=num(o, avg), err=num(o, std), color=C_OPT))
             ticks.append(i)
             tlabels.append(nice)
         k0 = len(PAIR_MODELS) + 0.4
         for j, (var, nice) in enumerate(PAIR_AKIDA_REFS):
             r = idx.get(("2DCNN-AKD", var))
             bars.append(
-                {
-                    "x": k0 + j,
-                    "h": num(r, avg),
-                    "err": num(r, std),
-                    "color": C_AKD,
-                    "w": 0.5,
-                }
+                dict(x=k0 + j, h=num(r, avg), err=num(r, std), color=C_AKD, w=0.5)
             )
             ticks.append(k0 + j)
             tlabels.append(nice)
@@ -615,13 +607,7 @@ def cnn_precision_chart(df, out_dir, dpi, pgf):
             ]
             for r, c, off in rows:
                 bars.append(
-                    {
-                        "x": i + off,
-                        "h": num(r, avg),
-                        "err": num(r, std),
-                        "color": c,
-                        "w": 0.25,
-                    }
+                    dict(x=i + off, h=num(r, avg), err=num(r, std), color=c, w=0.25)
                 )
             ticks.append(i)
             tl.append(fam)
@@ -729,6 +715,391 @@ def cnn_gain_chart(df, out_dir, dpi, pgf):
 
 
 # ---------------------------------------------------------------------------
+# 6b. Family D - pairwise trade-off scatters (numbered points + legend below)
+# ---------------------------------------------------------------------------
+def pareto_mask(cost: np.ndarray, acc: np.ndarray) -> np.ndarray:
+    """True where no other point has <= cost and >= accuracy (one strictly better)."""
+    n = len(cost)
+    keep = np.ones(n, dtype=bool)
+    for i in range(n):
+        for j in range(n):
+            if (
+                i != j
+                and cost[j] <= cost[i]
+                and acc[j] >= acc[i]
+                and (cost[j] < cost[i] or acc[j] > acc[i])
+            ):
+                keep[i] = False
+                break
+    return keep
+
+
+def scatter_numbered(ax, d: pl.DataFrame, xcol, ycol, ring=None, size=62):
+    xs = d[xcol].cast(pl.Float64).to_numpy()
+    ys = d[ycol].cast(pl.Float64).to_numpy()
+    groups = d["group"].to_list()
+    for g in GROUP_ORDER:
+        sel = np.array([gg == g for gg in groups])
+        if not sel.any():
+            continue
+        st = GROUP_STYLE[g]
+        edge = [
+            "black" if (ring is not None and ring[i]) else "white"
+            for i in np.where(sel)[0]
+        ]
+        lw = [1.8 if (ring is not None and ring[i]) else 0.5 for i in np.where(sel)[0]]
+        ax.scatter(
+            xs[sel],
+            ys[sel],
+            s=size,
+            marker=st["marker"],
+            color=st["color"],
+            edgecolors=edge,
+            linewidths=lw,
+            zorder=4,
+        )
+    return xs, ys, d["id"].to_list()
+
+
+def place_labels(ax, xs, ys, ids, bold=(), fontsize=6.8):
+    """Greedy label placement: put each number next to its point, away from other points/labels."""
+    fig = ax.figure
+    fig.canvas.draw()
+    k = fig.dpi / 72.0
+    pts = ax.transData.transform(np.c_[xs, ys])
+    box = ax.get_window_extent()
+    dirs = [(1, 1), (-1, 1), (1, -1), (-1, -1), (0, 1), (0, -1), (1, 0), (-1, 0)]
+    placed = []
+    for i, (pt, pid) in enumerate(zip(pts, ids)):
+        others = [q for j, q in enumerate(pts) if j != i] + placed
+        best, best_d = None, -1.0
+        done = False
+        for r in (7, 12, 18, 25):
+            for dx, dy in dirs:
+                c = pt + np.array([dx, dy]) / np.hypot(dx, dy) * r * k
+                if not (
+                    box.x0 + 4 <= c[0] <= box.x1 - 4
+                    and box.y0 + 4 <= c[1] <= box.y1 - 4
+                ):
+                    continue
+                dmin = min((np.hypot(*(c - q)) for q in others), default=1e9)
+                if dmin > best_d:
+                    best, best_d = (dx, dy, r, c), dmin
+                if dmin >= 11 * k:
+                    done = True
+                    break
+            if done:
+                break
+        if best is None:
+            best = (1, 1, 7, pt + np.array([5, 5]) * k)
+        dx, dy, r, c = best
+        placed.append(c)
+        ux, uy = np.array([dx, dy]) / np.hypot(dx, dy)
+        ax.annotate(
+            str(pid),
+            (xs[i], ys[i]),
+            textcoords="offset points",
+            xytext=(ux * r, uy * r),
+            ha="center",
+            va="center",
+            fontsize=fontsize,
+            fontweight="bold" if pid in bold else "normal",
+            color="#111",
+            zorder=6,
+            arrowprops=dict(arrowstyle="-", color="#777", lw=0.4, shrinkA=0, shrinkB=2)
+            if r > 12
+            else None,
+        )
+
+
+def footer(fig, d: pl.DataFrame, note: str = ""):
+    """Group legend + monospace numbered key below the axes."""
+    from matplotlib.lines import Line2D
+
+    present = set(d["group"].to_list())
+    h = [
+        Line2D(
+            [],
+            [],
+            color=GROUP_STYLE[g]["color"],
+            marker=GROUP_STYLE[g]["marker"],
+            linestyle="None",
+            markersize=7,
+            label=g,
+        )
+        for g in GROUP_ORDER
+        if g in present
+    ]
+    fig.legend(
+        handles=h,
+        loc="lower center",
+        ncol=3,
+        frameon=False,
+        fontsize=8,
+        bbox_to_anchor=(0.5, 0.165),
+    )
+    entries = [tx(e) for e in d["label"].to_list()]
+    entries = [
+        e.split(". ", 1)[0].rjust(2) + ": " + e.split(". ", 1)[1] for e in entries
+    ]
+    ncols = 4
+    nrows = int(np.ceil(len(entries) / ncols))
+    lines = []
+    for r in range(nrows):
+        row = []
+        for c in range(ncols):
+            i = c * nrows + r
+            if i < len(entries):
+                row.append(f"{entries[i]:<32}")
+        lines.append("".join(row).rstrip())
+    cap = "\n".join(([tx(note)] if note else []) + lines)
+    fig.text(
+        0.5,
+        0.01,
+        cap,
+        ha="center",
+        va="bottom",
+        fontsize=6.5,
+        family="monospace",
+        bbox={
+            "boxstyle": "round,pad=0.45",
+            "facecolor": "#f7f7f7",
+            "edgecolor": "#ccc",
+        },
+    )
+
+
+def acc_pareto_chart(df, xcol, xlabel, title, stem, out_dir, dpi, pgf):
+    import matplotlib.pyplot as plt
+
+    d = df.filter(pl.col("accuracy_pct").is_not_null())
+    n_missing = df.height - d.height
+    fig, ax = plt.subplots(figsize=(11.5, 7.4))
+    ax.set_xscale("log")
+    cost = d[xcol].cast(pl.Float64).to_numpy()
+    acc = d["accuracy_pct"].cast(pl.Float64).to_numpy()
+    mask = pareto_mask(cost, acc)
+    xs, ys, ids = scatter_numbered(ax, d, xcol, "accuracy_pct", ring=mask)
+    ax.margins(x=0.06, y=0.08)
+    xl = ax.get_xlim()
+    o = np.argsort(cost[mask])
+    fx, fy = cost[mask][o], acc[mask][o]
+    ax.step(
+        np.r_[fx, xl[1]],
+        np.r_[fy, fy[-1]],
+        where="post",
+        color="black",
+        linestyle="--",
+        linewidth=1.0,
+        alpha=0.6,
+        zorder=2,
+    )
+    ax.set_xlim(xl)
+    ax.set_xlabel(tx(xlabel))
+    ax.set_ylabel(tx("Accuracy (%)"))
+    ax.set_title(tx(title), fontsize=12, fontweight="bold", pad=10)
+    ax.grid(alpha=0.3)
+    ax.set_axisbelow(True)
+    front_ids = [str(i) for i in np.array(d["id"].to_list())[mask][o]]
+    note = (
+        f"Ringed points + dashed staircase = Pareto front (cheapest for their accuracy): "
+        f"{', '.join(front_ids)}.  {n_missing} models without accuracy omitted."
+    )
+    fig.subplots_adjust(left=0.08, right=0.97, top=0.93, bottom=0.34)
+    place_labels(ax, xs, ys, ids, bold={int(i) for i in front_ids})
+    footer(fig, d, note)
+    save(fig, out_dir, stem, dpi, pgf)
+
+
+def runtime_power_chart(df, idle_row, out_dir, dpi, pgf):
+    import matplotlib.pyplot as plt
+
+    fig, ax = plt.subplots(figsize=(11.5, 7.4))
+    ax.set_xscale("log")
+    xs, ys, ids = scatter_numbered(ax, df, "avg_runtime_ms", "avg_power_mW")
+    ax.margins(x=0.06, y=0.10)
+    xl, yl = ax.get_xlim(), ax.get_ylim()
+    t = np.logspace(np.log10(xl[0]), np.log10(xl[1]), 300)
+    for e in [1, 10, 100, 1e3, 1e4, 1e5, 1e6]:  # mW * ms = uJ
+        p = e / t
+        ax.plot(t, p, color="#888", linestyle="--", linewidth=0.7, zorder=1)
+        tt = e / yl[1]
+        if xl[0] < tt < xl[1]:
+            ax.text(
+                tt,
+                yl[1],
+                tx(f" {e:g} µJ"),
+                fontsize=7,
+                color="#555",
+                va="top",
+                ha="left",
+                rotation=90,
+            )
+    if idle_row:
+        ip = idle_row["avg_power_uW"] / 1e3
+        ax.axhline(ip, color="gray", linestyle=":", linewidth=1.2)
+        ax.text(
+            xl[1],
+            ip,
+            tx(f"IDLE {ip:.1f} mW "),
+            fontsize=7,
+            color="#555",
+            ha="right",
+            va="bottom",
+        )
+    ax.set_xlim(xl)
+    ax.set_ylim(yl)
+    ax.set_xlabel(tx("Average inference time (ms, log)"))
+    ax.set_ylabel(tx("Average power (mW)"))
+    ax.set_title(
+        tx("Time vs power (dashed lines = constant energy per inference)"),
+        fontsize=12,
+        fontweight="bold",
+        pad=10,
+    )
+    ax.grid(alpha=0.25)
+    fig.subplots_adjust(left=0.08, right=0.97, top=0.93, bottom=0.34)
+    place_labels(ax, xs, ys, ids)
+    footer(
+        fig,
+        df,
+        "Left/right = faster/slower; up/down = hungrier/leaner. Energy = power x time.",
+    )
+    save(fig, out_dir, "D3_runtime_vs_power", dpi, pgf)
+
+
+def peak_avg_current_chart(df, out_dir, dpi, pgf):
+    import matplotlib.pyplot as plt
+
+    fig, ax = plt.subplots(figsize=(11.5, 7.4))
+    xs, ys, ids = scatter_numbered(ax, df, "avg_current_mA", "avg_peak_mA")
+    ax.margins(x=0.06, y=0.10)
+    xl, yl = ax.get_xlim(), ax.get_ylim()
+    x = np.linspace(xl[0], xl[1], 50)
+    for r in (1.0, 1.1, 1.2, 1.3):
+        ax.plot(
+            x,
+            x * r,
+            color="black" if r == 1.0 else "#888",
+            linestyle="--" if r == 1.0 else ":",
+            linewidth=1.0,
+            zorder=1,
+        )
+        yy = xl[1] * r
+        if yy <= yl[1]:
+            ax.text(
+                xl[1],
+                yy,
+                tx(f" x{r:.1f}"),
+                fontsize=7,
+                color="#555",
+                va="center",
+                ha="left",
+            )
+        else:
+            ax.text(
+                yl[1] / r,
+                yl[1],
+                tx(f"x{r:.1f}"),
+                fontsize=7,
+                color="#555",
+                va="bottom",
+                ha="center",
+            )
+    ax.set_xlim(xl)
+    ax.set_ylim(yl)
+    ax.set_xlabel(tx("Average current (mA)"))
+    ax.set_ylabel(tx("Average peak current (mA)"))
+    ax.set_title(
+        tx("Peak vs average current (lines = constant peak/avg ratio)"),
+        fontsize=12,
+        fontweight="bold",
+        pad=10,
+    )
+    ax.grid(alpha=0.25)
+    fig.subplots_adjust(left=0.08, right=0.95, top=0.93, bottom=0.34)
+    place_labels(ax, xs, ys, ids)
+    footer(
+        fig,
+        df,
+        "Supply sizing: read the y axis (peak). Solid dashed line = peak equals average.",
+    )
+    save(fig, out_dir, "D4_peak_vs_avg_current", dpi, pgf)
+
+
+def mean_std_chart(df, out_dir, dpi, pgf):
+    import matplotlib.pyplot as plt
+
+    fig, axes = plt.subplots(1, 2, figsize=(13, 7.0))
+    for ax, (m, sd, lab) in zip(
+        axes,
+        [
+            ("avg_runtime_ms", "std_runtime_ms", "runtime (ms)"),
+            ("avg_energy_uJ", "std_energy_uJ", "energy (µJ)"),
+        ],
+    ):
+        d = df.filter(pl.col(sd).cast(pl.Float64) > 0)
+        ax.set_xscale("log")
+        ax.set_yscale("log")
+        xs, ys, ids = scatter_numbered(ax, d, m, sd, size=55)
+        ax.margins(x=0.08, y=0.10)
+        xl, yl = ax.get_xlim(), ax.get_ylim()
+        x = np.logspace(np.log10(xl[0]), np.log10(xl[1]), 50)
+        for cv in (0.01, 0.1, 1.0):
+            ax.plot(x, cv * x, color="#888", linestyle=":", linewidth=1.0, zorder=1)
+            tt = yl[1] / cv
+            if xl[0] < tt < xl[1]:
+                ax.text(
+                    tt,
+                    yl[1],
+                    tx(f"CV {cv * 100:g}%"),
+                    fontsize=7,
+                    color="#555",
+                    va="top",
+                    ha="right",
+                )
+            else:
+                ax.text(
+                    xl[1],
+                    cv * xl[1],
+                    tx(f"CV {cv * 100:g}% "),
+                    fontsize=7,
+                    color="#555",
+                    va="bottom",
+                    ha="right",
+                )
+        ax.set_xlim(xl)
+        ax.set_ylim(yl)
+        ax.set_xlabel(tx(f"Mean {lab} (log)"))
+        ax.set_ylabel(tx(f"Std of {lab} (log)"))
+        ax.set_title(
+            tx(f"Run-to-run spread: {lab}"), fontsize=11, fontweight="bold", pad=8
+        )
+        ax.grid(alpha=0.25)
+    fig.subplots_adjust(left=0.07, right=0.98, top=0.92, bottom=0.36, wspace=0.18)
+    for ax, (m, sd, _) in zip(
+        axes,
+        [
+            ("avg_runtime_ms", "std_runtime_ms", 0),
+            ("avg_energy_uJ", "std_energy_uJ", 0),
+        ],
+    ):
+        d = df.filter(pl.col(sd).cast(pl.Float64) > 0)
+        place_labels(
+            ax,
+            d[m].cast(pl.Float64).to_numpy(),
+            d[sd].cast(pl.Float64).to_numpy(),
+            d["id"].to_list(),
+        )
+    footer(
+        fig,
+        df,
+        "Dotted lines = constant coefficient of variation (std/mean); points near the top are noisier.",
+    )
+    save(fig, out_dir, "D5_mean_vs_std", dpi, pgf)
+
+
+# ---------------------------------------------------------------------------
 # 7. CLI
 # ---------------------------------------------------------------------------
 def main():
@@ -774,6 +1145,30 @@ def main():
     pairs_delta_chart(df, o, d, p)
     cnn_precision_chart(df, o, d, p)
     cnn_gain_chart(df, o, d, p)
+    # Family D: pairwise trade-offs
+    acc_pareto_chart(
+        df,
+        "avg_energy_uJ",
+        "Average energy per inference (µJ, log)",
+        "Accuracy vs energy (DC Motor 51.2 kHz)",
+        "D1_accuracy_vs_energy",
+        o,
+        d,
+        p,
+    )
+    acc_pareto_chart(
+        df,
+        "avg_runtime_ms",
+        "Average inference time (ms, log)",
+        "Accuracy vs inference time (DC Motor 51.2 kHz)",
+        "D2_accuracy_vs_time",
+        o,
+        d,
+        p,
+    )
+    runtime_power_chart(df, idle_row, o, d, p)
+    peak_avg_current_chart(df, o, d, p)
+    mean_std_chart(df, o, d, p)
 
 
 if __name__ == "__main__":
