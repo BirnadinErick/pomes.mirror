@@ -54,6 +54,35 @@ PATTERNS = [
     (0x5B, "2DCNN-AKD-FTSF", "KWS-CWT"),
     (0x5C, "2DCNN-AKD-FTSF", "VGG-STFT"),
     (0x5D, "2DCNN-AKD-FTSF", "VGG-CWT"),
+    #
+    # FTSF Models
+    #
+    (0x71, "LDA-FTSF", "baseline"),
+    (0x81, "LDA-FTSF", "optimized"),
+    (0x72, "XGBoost-FTSF", "baseline"),
+    (0x82, "XGBoost-FTSF", "optimized"),
+    (0x73, "RandomForest-FTSF", "baseline"),
+    (0x83, "RandomForest-FTSF", "optimized"),
+    (0x74, "SVM-FTSF", "baseline"),
+    (0x84, "SVM-FTSF", "optimized"),
+    (0x75, "NN-FTSF", "baseline"),
+    (0x85, "NN-FTSF", "optimized"),
+    (0x96, "1DCNN-FTSF", "baseline"),
+    (0x97, "1DCNN-FTSF", "optimized"),
+    (0x98, "2DCNN-FTSF", "STFT"),
+    (0x99, "2DCNN-FTSF", "CWT"),
+    (0x9A, "2DCNN-FTSF", "DS-STFT"),
+    (0x9B, "2DCNN-FTSF", "DS-CWT"),
+    # FTSF Quantized
+    (0xC6, "1DCNN-FTSF", "Quantized"),
+    (0xC7, "1DCNN-FTSF", "Optimized Quantized"),
+    (0xC8, "2DCNN-FTSF", "STFT33 Quantized"),
+    (0xC9, "2DCNN-FTSF", "CWT125 Quantized"),
+    (0xCA, "2DCNN-FTSF", "DSSTFT Quantized"),
+    (0xCB, "2DCNN-FTSF", "DSCWT Quantized"),
+    (0xCC, "2DCNN-FTSF", "VGGSTFT Quantized"),
+    (0xCD, "2DCNN-FTSF", "VGGCWT Quantized"),
+    (0xCE, "1DCNN-FTSF", "Raw Quantized"),
 ]
 KNOWN = [p for p, _, _ in PATTERNS]
 
